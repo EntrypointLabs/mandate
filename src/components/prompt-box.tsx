@@ -1,0 +1,39 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+
+export function PromptBox({ initial = "", autoFocus = false }: { initial?: string; autoFocus?: boolean }) {
+  const router = useRouter();
+  const [text, setText] = useState(initial);
+  const go = (q: string) => q.trim() && router.push(`/create?q=${encodeURIComponent(q.trim())}`);
+
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        go(text);
+      }}
+      className="flex w-full items-center gap-2 rounded-[26px] border border-line bg-white py-1.5 pl-5 pr-1.5 shadow-[0_8px_40px_rgb(0_0_0/0.04)] focus-within:border-ink/40"
+    >
+      <svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden className="shrink-0 text-ink-3">
+        <path d="M9 2.5v13M2.5 9h13" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+      </svg>
+      <input
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        autoFocus={autoFocus}
+        aria-label="Describe the index you want"
+        placeholder="Describe an index: robotics, no crypto, max 25% each"
+        className="h-11 min-w-0 flex-1 bg-transparent text-[16px] outline-none placeholder:text-ink-3"
+      />
+      <button
+        type="submit"
+        disabled={!text.trim()}
+        className="h-10 shrink-0 rounded-full bg-ink px-4 text-[13px] font-semibold text-white transition-[transform,opacity] active:scale-[0.97] disabled:opacity-30"
+      >
+        Build
+      </button>
+    </form>
+  );
+}
