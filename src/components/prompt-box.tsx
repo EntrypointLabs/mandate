@@ -21,6 +21,7 @@ export function PromptBox({ initial = "", autoFocus = false }: { initial?: strin
       </svg>
       <input
         value={text}
+        maxLength={1200}
         onChange={(e) => setText(e.target.value)}
         autoFocus={autoFocus}
         aria-label="Describe the index you want"

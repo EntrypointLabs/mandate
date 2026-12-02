@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { pct, signedPct } from "@/lib/format";
+import { exactPct, signedPct } from "@/lib/format";
 import type { Stock } from "@/lib/universe";
 
 export function Tray({
@@ -107,12 +107,12 @@ export function WeightBar({
       className="flex w-full gap-[2px] overflow-hidden rounded-full"
       style={{ height }}
       role="img"
-      aria-label={parts.map((p) => `${p.symbol} ${pct(p.weight)}`).join(", ") + `, cash ${pct(cash)}`}
+      aria-label={parts.map((p) => `${p.symbol} ${exactPct(p.weight)}`).join(", ") + `, cash ${exactPct(cash)}`}
     >
       {parts.map((p, i) => (
         <span
           key={p.symbol}
-          title={`${p.symbol} ${pct(p.weight)}`}
+          title={`${p.symbol} ${exactPct(p.weight)}`}
           className="h-full transition-[flex-grow] duration-500"
           style={{
             flexGrow: p.weight,
@@ -121,8 +121,8 @@ export function WeightBar({
           }}
         />
       ))}
-      {cash > 0.001 && (
-        <span title={`Cash ${pct(cash)}`} className="h-full bg-ink/10" style={{ flexGrow: cash, flexBasis: 0 }} />
+      {cash > 0 && (
+        <span title={`Cash ${exactPct(cash)}`} className="h-full bg-ink/10" style={{ flexGrow: cash, flexBasis: 0 }} />
       )}
     </div>
   );
