@@ -1,0 +1,174 @@
+/* Keep the reference renderer’s scroll sizing and swap the visible media. */
+:root {
+  --mandate-red: #dc3d42;
+  --mandate-copy-red: #d1373d;
+  --mandate-red-ink: #0b0607;
+  --mandate-paper: #fff9f4;
+}
+
+[data-testid="homepage-scroll-section"][data-identifier="hero"],
+[data-testid="home-fall-release-hero"] .tS5SHa_background:not([style*="transparent"]) {
+  background-color: var(--mandate-copy-red) !important;
+  background-image: linear-gradient(90deg, var(--mandate-copy-red) 35%, var(--mandate-red) 44% 56%, var(--mandate-copy-red) 65%);
+}
+[data-testid="home-fall-release-hero"] :is(.tS5SHa_headline, .tS5SHa_description) {
+  color: #fff;
+}
+
+.tS5SHa_media {
+  mask-image: none !important;
+}
+.tS5SHa_media .vbQ_lG_heroVideo {
+  opacity: 0;
+}
+.tS5SHa_media::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  width: 122%;
+  aspect-ratio: 1;
+  left: 50%;
+  top: 3%;
+  transform: translateX(-50%);
+  background: url("./index-basket.webp") center / contain no-repeat;
+  filter: drop-shadow(0 20px 26px #580b193d);
+}
+
+[data-identifier="cash-app-green"] { --mandate-art: url("./index-allocation.webp"); }
+[data-identifier="tags"] { --mandate-art: url("./index-share.webp"); }
+[data-identifier="savings"] { --mandate-art: url("./index-fees.webp"); }
+[data-identifier="p2p"] { --mandate-art: url("./index-allocation.webp"); }
+[data-identifier="security"] { --mandate-art: url("./index-rebalance.webp"); }
+[data-identifier="reviews"] { --mandate-art: url("./index-basket.webp"); }
+
+[data-testid="homepage-scroll-section"]
+  .wasVha_mediaContainer .s-TDVG_appDemoVideoContainer {
+  overflow: visible;
+}
+[data-testid="homepage-scroll-section"] .wasVha_mediaContainer video {
+  opacity: 0;
+}
+[data-testid="homepage-scroll-section"] .wasVha_mediaContainer::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  top: 50%;
+  left: 50%;
+  width: min(39vw, 470px);
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%);
+  background: var(--mandate-art) center / contain no-repeat;
+  clip-path: inset(clamp(0px, var(--mask-top, 0px), 100%) 0 0);
+  filter: drop-shadow(0 15px 18px #3b101526);
+}
+
+@media (max-width: 767px) {
+  [data-testid="homepage-scroll-section"][data-identifier="hero"],
+  [data-testid="home-fall-release-hero"] .tS5SHa_background:not([style*="transparent"]) {
+    background-image: linear-gradient(180deg, var(--mandate-copy-red) 58%, var(--mandate-red) 76%);
+  }
+  .tS5SHa_media::after { width: 111%; top: 0; }
+  [data-testid="homepage-scroll-section"] .wasVha_mediaContainer { position: relative; }
+  [data-testid="homepage-scroll-section"] .wasVha_mediaContainer::after {
+    width: min(84vw, 440px);
+  }
+}
+
+.tS5SHa_headline h1::before {
+  content: "Stock indexes on Base";
+  display: block;
+  margin-bottom: 15px;
+  padding-left: 22px;
+  background: url("./base-square.svg") no-repeat left center / 14px 14px;
+  font: 600 15px/1.4 system-ui, sans-serif;
+  letter-spacing: normal;
+}
+
+.aW2LoW_cashLogoLockup {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 11px;
+  border-radius: 10px;
+  background: var(--mandate-paper);
+  color: var(--mandate-red-ink);
+  font: 700 16px/1 system-ui, sans-serif;
+}
+.aW2LoW_cashLogoLockup svg {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+.aW2LoW_cashLogoLockup::before {
+  content: "";
+  width: 16px;
+  height: 16px;
+  background:
+    radial-gradient(circle at 25% 25%, var(--mandate-red-ink) 24%, transparent 26%),
+    radial-gradient(circle at 75% 25%, var(--mandate-red-ink) 24%, transparent 26%),
+    radial-gradient(circle at 25% 75%, var(--mandate-red-ink) 24%, transparent 26%),
+    radial-gradient(circle at 75% 75%, var(--mandate-red) 24%, transparent 26%);
+}
+.aW2LoW_cashLogoLockup::after { content: "Mandate" / ""; }
+a:has(> .aW2LoW_cashLogoLockup) { text-decoration: none; }
+
+[data-testid="homepage-scroll-section"] :is(.wasVha_modalTrigger, ._9cG1W_controls, .cXTqMG_controlsContainer) {
+  display: none;
+}
+
+
+#navigation-overlay :is(.RzGW4G_secondaryNavItemsWrapper, .RzGW4G_tertiaryNavItemsWrapper) {
+  display: none;
+}
+
+
+[data-identifier="signup"] {
+  --button-background-color: var(--mandate-paper) !important;
+  --button-text-color: var(--mandate-red-ink) !important;
+  --button-border-color: transparent !important;
+  background-color: var(--mandate-paper);
+}
+
+
+[data-identifier="cash-app-card"] .fXl5Dq_fallReleaseCardFan .fXl5Dq_card {
+  object-fit: contain;
+  width: 100%;
+  height: 100%;
+  transform: translate(-50%, -50%) rotate(-10deg) scale(1.30);
+}
+[data-identifier="cash-app-card"] .fXl5Dq_fallReleaseCardFan.fXl5Dq_open .fXl5Dq_card:first-child {
+  transform: translate(-50%, -50%) rotate(0) scale(1.52);
+}
+
+[data-identifier="borrow"] ._2RsP6q_media { display: none; }
+[data-identifier="borrow"] .u791_a_grid > :nth-child(1) { --mandate-card-art: url("./index-basket.webp"); }
+[data-identifier="borrow"] .u791_a_grid > :nth-child(2) { --mandate-card-art: url("./index-trade.webp"); }
+[data-identifier="borrow"] .u791_a_grid > :nth-child(3) { --mandate-card-art: url("./index-allocation.webp"); }
+[data-identifier="borrow"] .u791_a_grid > :nth-child(4) { --mandate-card-art: url("./index-rebalance.webp"); }
+[data-identifier="borrow"] ._2RsP6q_rectangularImageWithCaptionCard::before {
+  content: "";
+  display: block;
+  width: 100%;
+  aspect-ratio: var(--card-aspect-ratio, .863402);
+  margin-bottom: 12px;
+  border-radius: 16%;
+  background: var(--mandate-card-art) center / 84% auto no-repeat #21191a;
+}
+[data-identifier="borrow"] ._2RsP6q_captionContainer { max-width: 100%; }
+
+._8LjBsa_footer .j2duua_linkWrapper .j2duua_footerTextCard { overflow: hidden; }
+._8LjBsa_footer ._8LjBsa_disclaimerSection { color: #d0c4c4; }
+._8LjBsa_footer a:focus-visible { outline: 2px solid #fff; outline-offset: 4px; }
+@media (prefers-reduced-motion: reduce) {
+  [data-identifier="cash-app-card"] .fXl5Dq_card { transition: none !important; }
+}
+
+@media (max-width: 767px) {
+  [data-identifier="cash-app-card"] .fXl5Dq_fallReleaseCardFan .fXl5Dq_card {
+    transform: translate(-50%, -50%) rotate(-10deg) scale(1);
+  }
+  [data-identifier="cash-app-card"] .fXl5Dq_fallReleaseCardFan.fXl5Dq_open .fXl5Dq_card:first-child {
+    transform: translate(-50%, -50%) rotate(0) scale(1.18);
+  }
+}
