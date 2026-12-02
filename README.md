@@ -6,9 +6,13 @@ Mandate is a demo marketplace for stock indexes. Sign in, build a basket manuall
 
 Use Node.js 24 and pnpm. Run `pnpm install` and `pnpm dev --port 3411`. Open http://localhost:3411.
 
+## Run the illustrated landing preview
+
+After installing dependencies, run `pnpm dev --hostname 127.0.0.1 --port 3416` in one terminal. In another, run `node cash-app-preview/build.mjs` and then `node cash-app-preview/serve.mjs 3411`. Open http://localhost:3411. The build downloads the published reference renderer and combines it with Mandate’s copy and artwork. Product links point to the Mandate app on port 3416 by default.
+
 The Node server stores accounts, published baskets, orders, balances, and creator fees in SQLite at `.mandate-data/desk.sqlite`. Set `MANDATE_DEMO_DB` to an absolute path on a persistent volume to keep that state across server restarts. Serve the demo from one Node deployment with that volume. Share links use the deployment’s web address.
 
-Vercel pull request previews without a configured database use temporary SQLite storage. Demo accounts and orders may reset when the function instance changes.
+Vercel deployments without a configured database use temporary SQLite storage. Demo accounts, published indexes, and orders may reset when the function instance changes.
 
 ## Try both sides
 

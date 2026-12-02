@@ -14,13 +14,14 @@ type Row = Record<string, SQLOutputValue>;
 type UserRow = { id: string; email: string; handle: string; password: string; cents: number };
 let database: DatabaseSync | undefined;
 
-export function usesPreviewDatabase() {
-  return process.env.VERCEL_ENV === "preview" && !process.env.MANDATE_DEMO_DB;
+export function usesTemporaryDatabase() {
+  const environment = process.env.VERCEL_ENV;
+  return (environment === "preview" || environment === "production") && !process.env.MANDATE_DEMO_DB;
 }
 
 function db() {
   if (database) return database;
-  const file = process.env.MANDATE_DEMO_DB ?? (usesPreviewDatabase()
+  const file = process.env.MANDATE_DEMO_DB ?? (usesTemporaryDatabase()
     ? resolve(tmpdir(), "mandate-desk.sqlite")
     : resolve(".mandate-data", "desk.sqlite"));
   if (file !== ":memory:") mkdirSync(dirname(file), { recursive: true });

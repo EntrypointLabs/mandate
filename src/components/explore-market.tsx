@@ -20,13 +20,13 @@ const FILTERS: { value: Filter; label: string }[] = [
   })),
 ];
 
-export function ExploreMarket({ stocks, initialIndexes, usePreviewCatalog }: {
+export function ExploreMarket({ stocks, initialIndexes, useDeskCatalog }: {
   stocks: Stock[];
   initialIndexes: Index[];
-  usePreviewCatalog: boolean;
+  useDeskCatalog: boolean;
 }) {
-  const previewIndexes = useStore((state) => usePreviewCatalog && state.ready && !state.error ? state.indexes : undefined);
-  const indexes = previewIndexes ?? initialIndexes;
+  const deskIndexes = useStore((state) => useDeskCatalog && state.ready && !state.error ? state.indexes : undefined);
+  const indexes = deskIndexes ?? initialIndexes;
   const { stats } = useMarket(stocks);
   const [filter, setFilter] = useState<Filter>("all");
 
