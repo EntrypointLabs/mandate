@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    "cash-app-preview/site/**",
+    "public/mandate-preview/**",
   ]),
 ]);
 

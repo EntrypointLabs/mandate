@@ -1,0 +1,331 @@
+import { createHash, randomBytes, randomUUID, scryptSync, timingSafeEqual } from "node:crypto";
+import { mkdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, resolve } from "node:path";
+import { DatabaseSync, type SQLOutputValue } from "node:sqlite";
+import { z } from "zod";
+import { applyProposal, checkMandate, valueOf } from "./engine";
+import { creatorFeeCents, draftIndex, pricesFrom, seedIndexes, settle, STARTING_USDC, type Account, type CreatorIndex, type Desk, type Index, type Order } from "./index-model";
+import { snapshotSchema } from "./shared-index";
+import { exactPct, slug } from "./format";
+import type { Stock } from "./universe";
+
+type Row = Record<string, SQLOutputValue>;
+type UserRow = { id: string; email: string; handle: string; password: string; cents: number };
+let database: DatabaseSync | undefined;
+
+export function usesTemporaryDatabase() {
+  const environment = process.env.VERCEL_ENV;
+  return (environment === "preview" || environment === "production") && !process.env.MANDATE_DEMO_DB;
+}
+
+function db() {
+  if (database) return database;
+  const file = process.env.MANDATE_DEMO_DB ?? (usesTemporaryDatabase()
+    ? resolve(tmpdir(), "mandate-desk.sqlite")
+    : resolve(".mandate-data", "desk.sqlite"));
+  if (file !== ":memory:") mkdirSync(dirname(file), { recursive: true });
+  const connection = new DatabaseSync(file);
+  connection.exec(`
+    PRAGMA busy_timeout = 5000;
+    PRAGMA journal_mode = WAL;
+    CREATE TABLE IF NOT EXISTS accounts (
+      id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, handle TEXT NOT NULL UNIQUE COLLATE NOCASE,
+      password TEXT NOT NULL, cents INTEGER NOT NULL CHECK(cents >= 0)
+    );
+    CREATE TABLE IF NOT EXISTS sessions (
+      token TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES accounts(id), expires INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS indexes (
+      id TEXT PRIMARY KEY, owner_id TEXT REFERENCES accounts(id), document TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS positions (
+      account_id TEXT NOT NULL REFERENCES accounts(id), index_id TEXT NOT NULL REFERENCES indexes(id),
+      units REAL NOT NULL CHECK(units > 0), cost_cents INTEGER NOT NULL CHECK(cost_cents >= 0),
+      PRIMARY KEY(account_id, index_id)
+    );
+    CREATE TABLE IF NOT EXISTS orders (
+      id TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES accounts(id), index_id TEXT NOT NULL REFERENCES indexes(id),
+      side TEXT NOT NULL CHECK(side IN ('buy', 'sell')), cents INTEGER NOT NULL, fee INTEGER NOT NULL,
+      units REAL NOT NULL, price REAL NOT NULL, at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS orders_by_account ON orders(account_id, at);
+    CREATE INDEX IF NOT EXISTS orders_by_index ON orders(index_id);
+    CREATE INDEX IF NOT EXISTS positions_by_index ON positions(index_id);
+  `);
+  const insert = connection.prepare("INSERT OR IGNORE INTO indexes VALUES (?, NULL, ?)");
+  seedIndexes().forEach((index) => insert.run(index.id, JSON.stringify(index)));
+  database = connection;
+  return connection;
+}
+
+function atomic<T>(operation: () => T): T {
+  const connection = db();
+  connection.exec("BEGIN IMMEDIATE");
+  try {
+    const result = operation();
+    connection.exec("COMMIT");
+    return result;
+  } catch (error) {
+    connection.exec("ROLLBACK");
+    throw error;
+  }
+}
+
+export class DeskError extends Error {
+  constructor(message: string, public status = 400) { super(message); }
+}
+
+const tokenHash = (token: string) => createHash("sha256").update(token).digest("hex");
+export const SESSION_AGE = 60 * 60 * 24 * 7;
+
+export function getAccount(token: string | undefined) {
+  if (!token || !/^[a-f\d]{64}$/.test(token)) return null;
+  return (db().prepare(`
+    SELECT a.* FROM accounts a JOIN sessions s ON a.id = s.account_id
+    WHERE s.token = ? AND s.expires > ?
+  `).get(tokenHash(token), Date.now()) as UserRow | undefined) ?? null;
+}
+
+export function endSession(token: string | undefined) {
+  if (token) db().prepare("DELETE FROM sessions WHERE token = ?").run(tokenHash(token));
+}
+
+function digest(password: string, salt: string) {
+  return scryptSync(password, salt, 64);
+}
+
+export function signIn(input: { email: string; password: string; handle?: string }, previousToken?: string) {
+  const { email, password, handle } = input;
+  const existing = db().prepare("SELECT * FROM accounts WHERE email = ?").get(email) as UserRow | undefined;
+  let accountId: string;
+  if (handle) {
+    if (existing || db().prepare("SELECT 1 FROM accounts WHERE handle = ?").get(handle)) {
+      throw new DeskError("That email or username is already registered.", 409);
+    }
+    if (handle === "mandate") throw new DeskError("Choose a different username.");
+    const salt = randomBytes(16).toString("hex");
+    accountId = randomUUID();
+    const inserted = db().prepare("INSERT OR IGNORE INTO accounts VALUES (?, ?, ?, ?, ?)")
+      .run(accountId, email, handle, `${salt}:${digest(password, salt).toString("hex")}`, STARTING_USDC * 100);
+    if (!inserted.changes) throw new DeskError("That email or username is already registered.", 409);
+  } else {
+    const [salt, hash] = (existing?.password.includes(":") ? existing.password.split(":") : undefined) ?? ["missing-account", "00".repeat(64)];
+    if (!timingSafeEqual(digest(password, salt), Buffer.from(hash, "hex")) || !existing) {
+      throw new DeskError("Email or password is incorrect.", 401);
+    }
+    accountId = existing.id;
+  }
+
+  return issueSession(accountId, previousToken);
+}
+
+function issueSession(accountId: string, previousToken?: string) {
+  const token = randomBytes(32).toString("hex");
+  atomic(() => {
+    endSession(previousToken);
+    db().prepare("DELETE FROM sessions WHERE expires <= ?").run(Date.now());
+    db().prepare("INSERT INTO sessions VALUES (?, ?, ?)").run(tokenHash(token), accountId, Date.now() + SESSION_AGE * 1000);
+  });
+  return token;
+}
+
+export function signInWithPrivy(appId: string, subject: string, previousToken?: string) {
+  const fingerprint = tokenHash(`${appId}/${subject}`);
+  const accountId = `privy-${fingerprint}`;
+  const email = `${fingerprint}@privy.invalid`;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    if (db().prepare("SELECT 1 FROM accounts WHERE id = ?").get(accountId)) {
+      return issueSession(accountId, previousToken);
+    }
+    const handle = `member_${fingerprint.slice(attempt * 3, attempt * 3 + 12)}`;
+    const created = db().prepare("INSERT OR IGNORE INTO accounts VALUES (?, ?, ?, ?, ?)")
+      .run(accountId, email, handle, "privy", STARTING_USDC * 100);
+    if (created.changes) return issueSession(accountId, previousToken);
+  }
+  throw new DeskError("Couldn’t create your Mandate profile. Try again.", 409);
+}
+
+function storedIndex(id: string) {
+  const row = db().prepare("SELECT document FROM indexes WHERE id = ?").get(id);
+  if (!row) throw new DeskError("This index is unavailable.", 404);
+  return JSON.parse(String(row.document)) as Index;
+}
+
+function asOrder(row: Row): Order {
+  return {
+    id: String(row.id), indexId: String(row.index_id), indexName: String(row.index_name),
+    side: row.side === "sell" ? "sell" : "buy", amount: Number(row.cents) / 100, fee: Number(row.fee) / 100,
+    units: Number(row.units), price: Number(row.price), at: Number(row.at),
+  };
+}
+
+export function readDesk(user: UserRow | null): Desk {
+  const connection = db();
+  const indexes = connection.prepare(`
+    SELECT i.document, COUNT(p.account_id) AS holders, COALESCE(SUM(p.units), 0) AS supply
+    FROM indexes i LEFT JOIN positions p ON p.index_id = i.id GROUP BY i.id
+  `).all().map((row) => ({
+    ...JSON.parse(String(row.document)) as Index, holders: Number(row.holders), supply: Number(row.supply),
+  })).sort((a, b) => Number(Boolean(a.sample)) - Number(Boolean(b.sample)) || b.createdAt - a.createdAt);
+
+  if (!user) return { account: null, usdc: 0, held: {}, orders: [], creator: [], indexes };
+  const account: Account = { id: user.id, email: user.password === "privy" ? "" : user.email, handle: user.handle };
+  const held = Object.fromEntries(connection.prepare("SELECT * FROM positions WHERE account_id = ?").all(user.id)
+    .map((row) => [row.index_id, { tokens: Number(row.units), cost: Number(row.cost_cents) / 100 }]));
+  const orders = connection.prepare(`
+    SELECT o.*, json_extract(i.document, '$.name') AS index_name FROM orders o
+    JOIN indexes i ON i.id = o.index_id WHERE o.account_id = ? ORDER BY o.at DESC, o.rowid DESC
+  `).all(user.id).map(asOrder);
+  const creator: CreatorIndex[] = indexes.filter((index) => index.ownerId === user.id).map((index) => {
+    const metrics = connection.prepare(`
+      SELECT COALESCE(SUM(fee), 0) AS earnings, COALESCE(SUM(cents), 0) AS volume, COUNT(*) AS purchases
+      FROM orders WHERE index_id = ? AND side = 'buy' AND account_id != ?
+    `).get(index.id, user.id);
+    const holders = connection.prepare(`
+      SELECT a.handle, p.units FROM positions p JOIN accounts a ON p.account_id = a.id
+      WHERE p.index_id = ? AND p.account_id != ? ORDER BY p.units DESC
+    `).all(index.id, user.id).map((row) => ({ handle: String(row.handle), units: Number(row.units) }));
+    const recentPurchases = connection.prepare(`
+      SELECT o.id, a.handle, o.cents, o.fee, o.at FROM orders o JOIN accounts a ON o.account_id = a.id
+      WHERE o.index_id = ? AND o.side = 'buy' AND o.account_id != ?
+      ORDER BY o.at DESC, o.rowid DESC LIMIT 10
+    `).all(index.id, user.id).map((row) => ({
+      id: String(row.id), handle: String(row.handle), amount: Number(row.cents) / 100, fee: Number(row.fee) / 100, at: Number(row.at),
+    }));
+    return { indexId: index.id, earnings: Number(metrics?.earnings) / 100, buyVolume: Number(metrics?.volume) / 100,
+      purchases: Number(metrics?.purchases), holders, recentPurchases };
+  });
+  return { account, usdc: Number(connection.prepare("SELECT cents FROM accounts WHERE id = ?").get(user.id)?.cents) / 100, held, orders, creator, indexes };
+}
+
+const fraction = z.number().min(0).max(1);
+export const publication = z.object({
+  name: z.string().trim().min(1).max(32),
+  prompt: z.string().trim().min(1).max(1200),
+  themes: snapshotSchema.shape.themes,
+  basket: z.object({
+    cash: fraction,
+    holdings: z.array(z.object({
+      symbol: z.string().regex(/^[A-Z0-9][A-Z0-9.-]{0,14}$/),
+      weight: fraction.refine((n) => n > 0),
+      why: z.string().max(500),
+      shapedBy: z.string().max(500),
+    })).min(1).max(20),
+    flags: snapshotSchema.shape.flags,
+  }),
+  mandate: z.object({
+    maxWeight: fraction.refine((n) => n > 0), cashFloor: fraction,
+    autoTrim: z.boolean(), maxAutoTrade: fraction,
+    feeBps: z.number().int().min(0).max(100),
+  }),
+});
+
+export function publishIndex(user: UserRow, input: z.infer<typeof publication>, stocks: Stock[]) {
+  const { basket, mandate } = input;
+  const prices = pricesFrom(stocks, {});
+  const symbols = new Set(basket.holdings.map((h) => h.symbol));
+  if (!slug(input.name) || basket.holdings.length !== symbols.size ||
+      basket.holdings.some((h) => !Number.isFinite(prices[h.symbol]) || prices[h.symbol] <= 0 || h.weight > mandate.maxWeight + 1e-9) ||
+      Math.abs(basket.cash + basket.holdings.reduce((sum, h) => sum + h.weight, 0) - 1) > 1e-6 ||
+      mandate.cashFloor > basket.cash + 1e-9 || (mandate.autoTrim && mandate.maxAutoTrade <= 0)) {
+    throw new DeskError("Review the allocation, stock availability and rebalance limits before publishing.");
+  }
+  const index = draftIndex({ ...input, creator: user.handle, prices, mandate: { ...mandate, tolerance: 0.01 } });
+  index.id = `${user.handle}-${slug(input.name)}`;
+  index.ownerId = user.id;
+  const result = db().prepare("INSERT OR IGNORE INTO indexes VALUES (?, ?, ?)")
+    .run(index.id, user.id, JSON.stringify(index));
+  if (!result.changes) throw new DeskError("You already published an index with that name.", 409);
+  return index;
+}
+
+export const tradeOrder = z.object({
+  orderId: z.uuid(), indexId: z.string().min(1).max(120), side: z.enum(["buy", "sell"]),
+  cents: z.number().int().min(1).max(100_000_000), sellAll: z.boolean().optional(),
+  quote: z.number().positive(),
+});
+
+export function placeOrder(user: UserRow, request: z.infer<typeof tradeOrder>, stocks: Stock[]) {
+  return atomic(() => {
+    const connection = db();
+    const index = storedIndex(request.indexId);
+    const previous = connection.prepare("SELECT * FROM orders WHERE id = ? AND account_id = ?").get(request.orderId, user.id);
+    if (previous) {
+      if (previous.index_id !== index.id || previous.side !== request.side ||
+          (!request.sellAll && previous.cents !== request.cents)) throw new DeskError("Use a new review for this order.", 409);
+      return asOrder({ ...previous, index_name: index.name });
+    }
+    const prices = pricesFrom(stocks, index.priceFactors ?? {});
+    const price = valueOf(index.positions, index.cash, prices).nav;
+    if (!Number.isFinite(price) || price <= 0 || index.positions.some(({ symbol }) => !(prices[symbol] > 0))) {
+      throw new DeskError("A quote is temporarily unavailable.");
+    }
+    if (Math.abs(price / request.quote - 1) > 0.005) {
+      throw new DeskError("The quote moved. Open a new order review.", 409);
+    }
+
+    const previousPosition = connection.prepare("SELECT units, cost_cents FROM positions WHERE account_id = ? AND index_id = ?")
+      .get(user.id, index.id);
+    const held = Number(previousPosition?.units ?? 0);
+    const cost = Number(previousPosition?.cost_cents ?? 0);
+    let { cents } = request;
+    let fee = 0;
+    let units: number;
+    if (request.side === "buy") {
+      fee = index.ownerId && index.ownerId !== user.id ? creatorFeeCents(cents, index.mandate.feeBps) : 0;
+      const debit = connection.prepare("UPDATE accounts SET cents = cents - ? WHERE id = ? AND cents >= ?").run(cents + fee, user.id, cents + fee);
+      if (!debit.changes) throw new DeskError("This order exceeds your buying power.");
+      if (fee && index.ownerId) connection.prepare("UPDATE accounts SET cents = cents + ? WHERE id = ?").run(fee, index.ownerId);
+      units = cents / 100 / price;
+      connection.prepare(`
+        INSERT INTO positions VALUES (?, ?, ?, ?) ON CONFLICT(account_id, index_id)
+        DO UPDATE SET units = excluded.units, cost_cents = excluded.cost_cents
+      `).run(user.id, index.id, held + units, cost + cents + fee);
+    } else {
+      const fullValue = Math.round(held * price * 100);
+      if (!held || fullValue < 1 || (!request.sellAll && cents > fullValue)) {
+        throw new DeskError("This order exceeds the value of your position.");
+      }
+      const sellAll = request.sellAll || cents === fullValue;
+      if (sellAll) cents = fullValue;
+      units = sellAll ? held : cents / 100 / price;
+      if (sellAll) connection.prepare("DELETE FROM positions WHERE account_id = ? AND index_id = ?").run(user.id, index.id);
+      else connection.prepare("UPDATE positions SET units = ?, cost_cents = ? WHERE account_id = ? AND index_id = ?")
+        .run(held - units, Math.round(cost * (held - units) / held), user.id, index.id);
+      connection.prepare("UPDATE accounts SET cents = cents + ? WHERE id = ?").run(cents, user.id);
+    }
+    const at = Date.now();
+    connection.prepare("INSERT INTO orders VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(request.orderId, user.id, index.id, request.side, cents, fee, units, price, at);
+    return asOrder({ id: request.orderId, index_id: index.id, index_name: index.name, side: request.side, cents, fee, units, price, at });
+  });
+}
+
+export function simulateIndex(user: UserRow, id: string, operation: { kind: "move"; symbol: string; factor: number } | { kind: "reset" | "approve" }, stocks: Stock[]) {
+  atomic(() => {
+    let index = storedIndex(id);
+    if (index.ownerId !== user.id) throw new DeskError("Only the creator can manage this index.", 403);
+    if (operation.kind === "move") {
+      const { symbol, factor } = operation;
+      if (!index.positions.some((position) => position.symbol === symbol)) throw new DeskError("Choose a holding in this index.");
+      const next = (index.priceFactors?.[symbol] ?? 1) * factor;
+      if (next < 0.01 || next > 100) throw new DeskError("Reset simulated prices before another move.");
+      index.priceFactors = { ...index.priceFactors, [symbol]: next };
+    } else if (operation.kind === "reset") {
+      index.priceFactors = {};
+    }
+    const prices = pricesFrom(stocks, index.priceFactors ?? {});
+    if (operation.kind === "approve") {
+      const proposal = index.pending && checkMandate(index.positions, index.cash, prices, index.mandate);
+      if (!proposal) throw new DeskError("There is no trim to approve.", 409);
+      index = {
+        ...index, ...applyProposal(index.positions, index.cash, prices, proposal), pending: null,
+        log: [{ at: Date.now(), kind: "approved", text: `The creator approved trimming ${proposal.breaches.map((b) => b.symbol).join(", ")} back to ${exactPct(index.mandate.maxWeight)}.` }, ...index.log],
+      };
+    } else {
+      index = settle(index, prices);
+    }
+    db().prepare("UPDATE indexes SET document = ? WHERE id = ?").run(JSON.stringify(index), id);
+  });
+}
