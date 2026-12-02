@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { connection } from "next/server";
 import { ExploreMarket } from "@/components/explore-market";
-import { readDesk, usesPreviewDatabase } from "@/lib/desk-db";
+import { readDesk, usesTemporaryDatabase } from "@/lib/desk-db";
 import { seedIndexes } from "@/lib/index-model";
 import { getStocks } from "@/lib/stocks";
 
@@ -13,8 +13,9 @@ export const metadata: Metadata = {
 };
 
 export default async function Page() {
-  // Read the public catalog per request so newly published indexes appear for guests.
   await connection();
-  const preview = usesPreviewDatabase();
-  return <ExploreMarket stocks={await getStocks()} initialIndexes={preview ? seedIndexes() : readDesk(null).indexes} usePreviewCatalog={preview} />;
+  // Use the desk API when the page and API may have separate SQLite files.
+  const useDeskCatalog = usesTemporaryDatabase();
+  const initialIndexes = useDeskCatalog ? seedIndexes() : readDesk(null).indexes;
+  return <ExploreMarket stocks={await getStocks()} initialIndexes={initialIndexes} useDeskCatalog={useDeskCatalog} />;
 }
