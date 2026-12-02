@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Inter } from "next/font/google";
+import { SiteFooter } from "@/components/site-footer";
 import { Nav } from "@/components/nav";
 import "./globals.css";
 
@@ -16,11 +17,8 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     <html lang="en" className={`${inter.variable} antialiased`}>
       <body className="min-h-dvh">
         <Nav />
-        <main className="mx-auto w-full max-w-[1180px] px-5 pb-16 sm:px-8">{children}</main>
-        <footer className="mx-auto w-full max-w-[1180px] px-5 pb-10 text-[13px] leading-relaxed text-ink-3 sm:px-8">
-          Stock prices are live net asset values from Coinbase. Indexes, holders, chart history and
-          purchases are demo data, and nothing here is a real trade.
-        </footer>
+        <main className="site-main mx-auto w-full max-w-[1180px] px-5 pb-16 sm:px-8">{children}</main>
+        <SiteFooter />
       </body>
     </html>
   );

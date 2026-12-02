@@ -95,7 +95,7 @@ export function buildBasket(prefs: Prefs, stocks: Stock[]): Basket {
     flags.push({
       kind: "unavailable",
       title: `${c.name} is not available`,
-      detail: `${c.why}. Its share went to the other holdings.`,
+      detail: `${c.why}. This stock is excluded from the allocation.`,
     });
   }
 
@@ -245,6 +245,7 @@ export function checkMandate(
   prices: Prices,
   mandate: Mandate,
 ): Proposal | null {
+  if (positions.some(({ symbol }) => !Number.isFinite(prices[symbol]) || prices[symbol] <= 0)) return null;
   const { nav, weights } = valueOf(positions, cash, prices);
   const breaches = positions
     .map((p, i) => ({ symbol: p.symbol, weight: weights[i] }))
@@ -280,7 +281,7 @@ export function checkMandate(
 
   const turnover = proceeds / nav;
   const blockedBy = !mandate.autoTrim
-    ? "Automatic trimming is switched off"
+    ? "The published rules require creator approval for every trim"
     : turnover > mandate.maxAutoTrade
       ? `It trades ${pct(turnover)} of the index, above the ${pct(mandate.maxAutoTrade)} automatic limit`
       : null;

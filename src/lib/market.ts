@@ -2,23 +2,17 @@
 
 import { valueOf } from "./engine";
 import { change, indexSeries, stockSeries } from "./history";
-import { useStore, type Index } from "./store";
+import { pricesFrom, type Index } from "./index-model";
 import type { Stock } from "./universe";
 
 export function useMarket(stocks: Stock[]) {
-  const shocks = useStore((s) => s.shocks);
-  const live: Record<string, number> = {};
-  const prices: Record<string, number> = {};
-  for (const s of stocks) {
-    if (s.price == null) continue;
-    live[s.symbol] = s.price;
-    prices[s.symbol] = s.price * (shocks[s.symbol] ?? 1);
-  }
+  const live = pricesFrom(stocks, {});
+  const pricesFor = (index: Index) => index.snapshotPrices ?? pricesFrom(stocks, index.priceFactors ?? {});
   const bySymbol = new Map(stocks.map((s) => [s.symbol, s]));
 
   const stats = (index: Index) => {
-    const v = valueOf(index.positions, index.cash, prices);
-    const series = indexSeries(index.positions, index.cash, live, shocks);
+    const v = valueOf(index.positions, index.cash, pricesFor(index));
+    const series = indexSeries(index.positions, index.cash, index.snapshotPrices ?? live, index.snapshotPrices ? {} : index.priceFactors ?? {});
     return {
       ...v,
       series,
@@ -29,12 +23,12 @@ export function useMarket(stocks: Stock[]) {
     };
   };
 
-  const stock = (symbol: string) => {
-    const series = stockSeries(symbol, live[symbol] ?? 0, shocks[symbol] ?? 1);
+  const stock = (symbol: string, factor = 1) => {
+    const series = stockSeries(symbol, live[symbol] ?? 0, factor);
     return { series, d1: change(series, 1) };
   };
 
-  return { live, prices, shocks, bySymbol, stats, stock };
+  return { live, prices: live, pricesFor, bySymbol, stats, stock };
 }
 
 export const shortName = (name: string) =>

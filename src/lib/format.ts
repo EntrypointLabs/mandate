@@ -20,3 +20,7 @@ export const slug = (s: string) =>
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-|-$/g, "");
+
+/** Display configured percentages with their precision, without trailing zeroes. */
+export const exactPct = (x: number) =>
+  `${(x * 100).toLocaleString("en-US", { maximumFractionDigits: 2, useGrouping: false })}%`;

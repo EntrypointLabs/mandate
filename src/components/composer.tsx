@@ -1,13 +1,12 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { buildBasket, parsePrefs, type Mandate } from "@/lib/engine";
+import { buildBasket, parsePrefs, type Basket, type Mandate } from "@/lib/engine";
 import { change, indexSeries } from "@/lib/history";
-import { pct, slug, usd } from "@/lib/format";
+import { exactPct, pct, slug, usd } from "@/lib/format";
 import { shortName, useMarket } from "@/lib/market";
-import { LAUNCH_PRICE, draftIndex, pricesFrom, useStore } from "@/lib/store";
+import { LAUNCH_PRICE, useStore } from "@/lib/store";
 import { EXCLUSION_LABEL, THEME_LABEL, type Stock } from "@/lib/universe";
 import { PriceChart } from "./chart";
 import { PromptBox } from "./prompt-box";
@@ -17,90 +16,124 @@ const FEES = [0, 25, 50, 100];
 const AUTO_LIMITS = [0.05, 0.1, 0.2];
 const HUE = 152;
 
-export function Composer({ stocks, query }: { stocks: Stock[]; query: string }) {
-  const router = useRouter();
-  const publish = useStore((s) => s.publish);
-  const indexes = useStore((s) => s.indexes);
-  const { live, bySymbol, stock } = useMarket(stocks);
+type ComposerProps = { stocks: Stock[] } & (
+  | { query: string; manual?: never }
+  | { query?: never; manual: { basket: Basket; cap: number; strategy: string; onEdit: () => void } }
+);
 
-  const prefs = parsePrefs(query, stocks);
-  const basket = buildBasket(prefs, stocks);
-  const problems = basket.flags.filter((f) => f.kind !== "excluded");
-  const applied = basket.flags.filter((f) => f.kind === "excluded");
+export function Composer({ stocks, query, manual }: ComposerProps) {
+  const router = useRouter();
+  const ready = useStore((s) => s.ready);
+  const transact = useStore((s) => s.transact);
+  const account = useStore((s) => s.account);
+  const indexes = useStore((s) => s.indexes);
+  const { prices, bySymbol, stock } = useMarket(stocks);
+
+  const prefs = query !== undefined ? parsePrefs(query, stocks) : null;
+  const basket = manual?.basket ?? (prefs && buildBasket(prefs, stocks));
+  const cap = manual?.cap ?? prefs?.maxWeight ?? 1;
+  const cashFloor = manual ? manual.basket.cash : prefs?.cash ?? 0;
+  const problems = (basket?.flags ?? []).filter((f) => f.kind !== "excluded");
+  const requestedIssues = problems.filter((f) => f.kind !== "no-price");
+  const priceIssues = problems.filter((f) => f.kind === "no-price");
+  const applied = (basket?.flags ?? []).filter((f) => f.kind === "excluded");
 
   const [name, setName] = useState("");
-  const [autoTrim, setAutoTrim] = useState(true);
+  const [autoTrim, setAutoTrim] = useState(false);
   const [maxAutoTrade, setMaxAutoTrade] = useState(0.1);
   const [feeBps, setFeeBps] = useState(50);
   const [reviewing, setReviewing] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [preview, setPreview] = useState<"basket" | "performance">("basket");
   const [hover, setHover] = useState<number | null>(null);
 
+  if (!basket) return null;
+
   const id = slug(name);
-  const nameError = id && indexes.some((i) => i.id === id) ? "That name is taken" : null;
+  const nameError = id && indexes.some((i) => i.id === `${account?.handle ?? ""}-${id}`) ? "That name is taken" : null;
   const empty = basket.holdings.length === 0;
-  const canReview = !empty && !!id && !nameError;
+  const canReview = ready && !!account && !empty && !!id && !nameError;
 
   const positions = basket.holdings.map((h) => ({
     symbol: h.symbol,
-    units: (LAUNCH_PRICE * h.weight) / (live[h.symbol] || 1),
+    units: (LAUNCH_PRICE * h.weight) / (prices[h.symbol] || 1),
     target: h.weight,
   }));
-  const series = indexSeries(positions, LAUNCH_PRICE * basket.cash, live, {});
+  const series = indexSeries(positions, LAUNCH_PRICE * basket.cash, prices, {});
   const shownValue = series[hover ?? series.length - 1];
 
   const mandate: Mandate = {
-    maxWeight: prefs.maxWeight,
-    cashFloor: prefs.cash,
+    maxWeight: cap,
+    cashFloor,
     tolerance: 0.01,
     autoTrim,
     maxAutoTrade,
     feeBps,
   };
 
-  const confirm = () => {
-    publish(
-      draftIndex({
-        name: name.trim(),
-        creator: "you",
-        hue: HUE,
-        themes: prefs.themes,
-        prompt: query,
-        basket,
-        mandate,
-        prices: pricesFrom(stocks, {}),
-      }),
-    );
-    router.push(`/i/${id}`);
+  const confirm = async () => {
+    if (!canReview || saving) return;
+    setSaving(true);
+    setError("");
+    try {
+      const { index } = await transact({ action: "publish", index: {
+        name: name.trim(), prompt: manual?.strategy ?? query ?? "", themes: prefs?.themes ?? [],
+        basket, mandate,
+      } });
+      if (!index) throw new Error("Couldn’t confirm publication.");
+      router.push(`/i/${index.id}`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Try again.");
+      setSaving(false);
+    }
   };
 
   return (
-    <div className="pt-4">
-      <nav className="mb-5 flex items-center gap-2 text-[13px] font-medium text-ink-3">
-        <Link href="/" className="hover:text-ink">
-          Explore
-        </Link>
-        <span aria-hidden>›</span>
-        <span className="text-ink">New index</span>
-      </nav>
+    <div>
+      {manual && (
+        <button type="button" onClick={manual.onEdit} className="text-sm font-semibold underline underline-offset-4">
+          Edit holdings and weights
+        </button>
+      )}
+      {prefs && (
+        <>
+          <PromptBox initial={query} />
+          <div className="mt-3 flex flex-wrap items-center gap-1.5 px-1">
+            <span className="mr-1 text-[13px] text-ink-3">Read as</span>
+            {prefs.themes.map((t) => (
+              <Chip key={t}>{THEME_LABEL[t]}</Chip>
+            ))}
+            {prefs.exclusions.map((x) => (
+              <Chip key={x}>No {EXCLUSION_LABEL[x]}</Chip>
+            ))}
+            <Chip>Max {exactPct(cap)} per company</Chip>
+            <Chip>{prefs.cash > 0 ? `${exactPct(cashFloor)} cash` : "No cash reserve"}</Chip>
+          </div>
 
-      <PromptBox initial={query} />
-      <div className="mt-3 flex flex-wrap items-center gap-1.5 px-1">
-        <span className="mr-1 text-[13px] text-ink-3">Read as</span>
-        {prefs.themes.map((t) => (
-          <Chip key={t}>{THEME_LABEL[t]}</Chip>
-        ))}
-        {prefs.exclusions.map((x) => (
-          <Chip key={x}>No {EXCLUSION_LABEL[x]}</Chip>
-        ))}
-        <Chip>Max {pct(prefs.maxWeight, 0)} per company</Chip>
-        <Chip>{prefs.cash > 0 ? `${pct(prefs.cash, 0)} cash` : "No cash reserve"}</Chip>
+        </>
+      )}
+
+      <div className="mt-5">
+        <h2 className="text-xl font-semibold">Review your basket</h2>
+        <p className="mt-1 text-sm text-ink-2">
+          {basket.holdings.length} stocks · {exactPct(basket.cash)} cash
+          {prefs && prefs.unavailableNames.length > 0 && ` · ${prefs.unavailableNames.length} requested unavailable`}
+        </p>
+        {!empty && (
+          <div className="mt-4">
+            <Pills options={[{ value: "basket", label: "Basket" }, { value: "performance", label: "Performance preview" }]}
+              value={preview} onChange={setPreview} />
+          </div>
+        )}
       </div>
 
-      <div className="mt-8 grid grid-cols-[minmax(0,1fr)] items-start gap-8 lg:grid-cols-[minmax(0,1fr)_360px]">
+      <div className="mt-5 grid grid-cols-[minmax(0,1fr)] items-start gap-8 lg:grid-cols-[minmax(0,1fr)_360px]">
         <div className="space-y-8">
-          {!empty && (
-            <section>
-              <p className="text-[14px] font-medium text-ink-3">$100 in this basket 90 days ago would be</p>
+          {!empty && preview === "performance" && (
+            <section aria-label="Performance preview">
+              <p className="mb-2 text-sm font-semibold text-ink-3">Simulated history</p>
+              <p className="text-[14px] font-medium text-ink-3">Illustrative value of $100 over 90 days</p>
               <div className="num mt-1 text-[34px] font-semibold tracking-[-0.02em]">
                 {usd((shownValue / series[0]) * 100)}
               </div>
@@ -114,101 +147,111 @@ export function Composer({ stocks, query }: { stocks: Stock[]; query: string }) 
             </section>
           )}
 
-          <Tray
-            label="Your basket"
-            aside={
-              <span className="num">
-                {basket.holdings.length} stocks{basket.cash > 0.001 && ` + ${pct(basket.cash)} cash`}
-              </span>
-            }
-          >
-            {!empty && (
-              <div className="px-5 pb-2 pt-5">
-                <WeightBar parts={basket.holdings} cash={basket.cash} hue={HUE} height={12} />
-              </div>
-            )}
-            <ul>
-              {basket.holdings.map((h, i) => {
-                const s = bySymbol.get(h.symbol);
-                return (
-                  <li key={h.symbol} className="flex items-center gap-3.5 border-b border-line px-5 py-3.5 last:border-0">
-                    <StockIcon stock={s} size={36} />
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-baseline gap-2">
-                        <span className="truncate text-[15px] font-medium">{s ? shortName(s.name) : h.symbol}</span>
-                        <span className="text-[12px] font-medium text-ink-3">{h.symbol}</span>
-                      </div>
-                      <div className="truncate text-[13px] text-ink-2">{h.why}</div>
-                    </div>
-                    <div className="hidden w-20 text-right sm:block">
-                      <div className="num text-[14px]">{usd(live[h.symbol] ?? 0)}</div>
-                      <Delta value={change(stock(h.symbol).series, 1)} className="text-[12px]" />
-                    </div>
-                    <div className="w-[92px] shrink-0 text-right sm:w-[150px]">
-                      <div className="num flex items-center justify-end gap-2 text-[17px] font-semibold">
-                        <span className="h-2.5 w-2.5 rounded-full" style={{ background: sliceColor(HUE, i, basket.holdings.length) }} />
-                        {pct(h.weight)}
-                      </div>
-                      <div className="truncate text-[12px] text-ink-3">{h.shapedBy.replace(/ \(.*\)$/, "")}</div>
-                    </div>
-                  </li>
-                );
-              })}
-              {basket.cash > 0.001 && (
-                <li className="flex items-center gap-3.5 px-5 py-3.5">
-                  <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-tray text-[15px] font-semibold text-ink-2">$</span>
-                  <div className="min-w-0 flex-1">
-                    <div className="text-[15px] font-medium">Cash</div>
-                    <div className="text-[13px] text-ink-2">Held as USDC, never invested</div>
-                  </div>
-                  <div className="num text-[17px] font-semibold">{pct(basket.cash)}</div>
-                </li>
+          {preview === "basket" && (
+            <div className="space-y-4">
+              {requestedIssues.length > 0 && (
+                <ul aria-label="Basket exceptions" className="space-y-2 rounded-[18px] bg-note px-4 py-3">
+                  {requestedIssues.map((f) => (
+                    <li key={f.title} className="text-sm">
+                      <p className="font-semibold text-down">{f.title}</p>
+                      <p className="mt-0.5 text-ink-2">{f.detail}</p>
+                    </li>
+                  ))}
+                </ul>
               )}
-            </ul>
-          </Tray>
 
-          {problems.length > 0 && (
-            <section className="rounded-[22px] bg-note p-5">
-              <h2 className="text-[13px] font-semibold text-down">Asked for, but not possible</h2>
-              <ul className="mt-3 space-y-3">
-                {problems.map((f) => (
-                  <li key={f.title}>
-                    <div className="text-[15px] font-medium">{f.title}</div>
-                    <div className="text-[14px] text-ink-2">{f.detail}</div>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
+              <Tray
+                label="Your basket"
+                aside={
+                  <span className="num">
+                    {basket.holdings.length} stocks{basket.cash > 0 && ` + ${exactPct(basket.cash)} cash`}
+                  </span>
+                }
+              >
+                {!empty && (
+                  <div className="px-5 pb-2 pt-5">
+                    <WeightBar parts={basket.holdings} cash={basket.cash} hue={HUE} height={12} />
+                  </div>
+                )}
+                <ul>
+                  {basket.holdings.map((h, i) => {
+                    const s = bySymbol.get(h.symbol);
+                    return (
+                      <li key={h.symbol} className="grid grid-cols-[36px_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 border-b border-line px-4 py-3.5 last:border-0 sm:grid-cols-[36px_minmax(0,1fr)_72px_128px] sm:px-5">
+                        <div className="col-start-1 row-start-1 sm:row-[1/3]">
+                          <StockIcon stock={s} size={36} />
+                        </div>
+                        <div className="col-start-2 row-start-1 min-w-0">
+                          <div className="flex flex-wrap items-baseline gap-x-2">
+                            <span className="break-words text-[15px] font-medium">{s ? shortName(s.name) : h.symbol}</span>
+                            <span className="text-[12px] font-medium text-ink-3">{h.symbol}</span>
+                          </div>
+                        </div>
+                        <div className="hidden text-right sm:col-start-3 sm:row-[1/3] sm:block">
+                          <div className="num text-[14px]">{usd(prices[h.symbol] ?? 0)}</div>
+                          <Delta value={change(stock(h.symbol).series, 1)} className="text-[12px]" />
+                        </div>
+                        <div className="col-start-3 row-start-1 text-right sm:col-start-4 sm:row-[1/3]">
+                          <div className="num flex items-center justify-end gap-2 text-[17px] font-semibold">
+                            <span className="h-2.5 w-2.5 rounded-full" style={{ background: sliceColor(HUE, i, basket.holdings.length) }} />
+                            {exactPct(h.weight)}
+                          </div>
+                          <div className="hidden text-[12px] text-ink-3 sm:block">{h.shapedBy}</div>
+                        </div>
+                        <div className="col-[2/4] row-start-2 text-[13px] text-ink-2 sm:col-[2/3]">
+                          <p>{h.why}</p>
+                          <p className="mt-0.5 text-[12px] text-ink-3 sm:hidden">{h.shapedBy}</p>
+                        </div>
+                      </li>
+                    );
+                  })}
+                  {basket.cash > 0 && (
+                    <li className="flex items-center gap-3.5 px-5 py-3.5">
+                      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-tray text-[15px] font-semibold text-ink-2">$</span>
+                      <div className="min-w-0 flex-1">
+                        <div className="text-[15px] font-medium">Cash</div>
+                        <div className="text-[13px] text-ink-2">Held as USDC, never invested</div>
+                      </div>
+                      <div className="num text-[17px] font-semibold">{exactPct(basket.cash)}</div>
+                    </li>
+                  )}
+                </ul>
+              </Tray>
 
-          {applied.length > 0 && (
-            <ul className="space-y-1 px-1 text-[14px] text-ink-2">
-              {applied.map((f) => (
-                <li key={f.title}>
-                  {f.title}. {f.detail}
-                </li>
+              {priceIssues.map((f) => (
+                <p key={f.title} className="px-1 text-sm text-ink-2"><strong>{f.title}.</strong> {f.detail}</p>
               ))}
-            </ul>
+
+              {applied.length > 0 && (
+                <ul className="space-y-1 px-1 text-[14px] text-ink-2">
+                  {applied.map((f) => (
+                    <li key={f.title}>
+                      {f.title}. {f.detail}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
           )}
         </div>
 
         <Tray label={reviewing ? "Review and publish" : "Set the rules"} className="lg:sticky lg:top-6">
           {reviewing ? (
             <div className="p-5">
+              {error && <p role="alert" className="mb-2 text-sm text-down">{error}</p>}
               <dl className="divide-y divide-line text-[14px]">
                 <ReviewRow k="Name" v={name.trim()} />
-                <ReviewRow k="Holds" v={basket.holdings.map((h) => h.symbol).join(", ")} />
-                <ReviewRow k="Max per company" v={pct(prefs.maxWeight, 0)} />
-                <ReviewRow k="Cash reserve" v={prefs.cash > 0 ? pct(prefs.cash, 0) : "None"} />
+                <ReviewRow k="Holdings" v={basket.holdings.map((h) => `${h.symbol} ${exactPct(h.weight)}`).join(" · ")} />
+                <ReviewRow k="Max per company" v={exactPct(cap)} />
+                <ReviewRow k="Cash reserve" v={cashFloor > 0 ? exactPct(cashFloor) : "None"} />
                 <ReviewRow k="Trims on its own" v={autoTrim ? `Yes, up to ${pct(maxAutoTrade, 0)} at a time` : "No, asks you first"} />
-                <ReviewRow k="Your fee" v={feeBps ? `${feeBps / 100}% a year` : "None"} />
+                <ReviewRow k="Your fee" v={feeBps ? `${feeBps / 100}% per purchase` : "None"} />
               </dl>
               <p className="mt-4 text-[13px] leading-relaxed text-ink-3">
-                Once published, these rules are locked. The index can never add a stock or send assets
-                elsewhere, and holders can sell at any time.
+                Publishing locks the holdings, weight cap, cash floor, trim permission and creator fee. Buyers see the fee before confirming. Demo fees are credited to your buying power.
               </p>
-              <button type="button" onClick={confirm} className={`${BUY_BUTTON} mt-5`}>
-                Publish index
+              <button type="button" onClick={confirm} disabled={saving} className={`${BUY_BUTTON} mt-5`}>
+                {saving ? "Publishing…" : "Publish index"}
               </button>
               <button type="button" onClick={() => setReviewing(false)} className={`${QUIET_BUTTON} mt-1`}>
                 Edit
@@ -230,11 +273,11 @@ export function Composer({ stocks, query }: { stocks: Stock[]; query: string }) 
 
               <div>
                 <div className="flex items-center justify-between gap-4">
-                  <span className="text-[14px] font-medium">Trim back to {pct(prefs.maxWeight, 0)} without asking</span>
+                  <span className="text-[14px] font-medium">Trim back to {exactPct(cap)} without asking</span>
                   <Toggle on={autoTrim} onChange={setAutoTrim} label="Trim automatically" />
                 </div>
                 {autoTrim ? (
-                  <div className="mt-3 flex items-center justify-between gap-3 text-[13px] text-ink-2">
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[13px] text-ink-2">
                     <span>Most it may trade at once</span>
                     <Pills options={AUTO_LIMITS.map((v) => ({ value: v, label: pct(v, 0) }))} value={maxAutoTrade} onChange={setMaxAutoTrade} />
                   </div>
@@ -243,13 +286,13 @@ export function Composer({ stocks, query }: { stocks: Stock[]; query: string }) 
                 )}
               </div>
 
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-[14px] font-medium">Your fee per year</span>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[14px] font-medium">Creator fee per purchase</span>
                 <Pills options={FEES.map((v) => ({ value: v, label: v ? `${v / 100}%` : "None" }))} value={feeBps} onChange={setFeeBps} />
               </div>
 
               <button type="button" onClick={() => setReviewing(true)} disabled={!canReview} className={BUY_BUTTON}>
-                Review
+                Review rules
               </button>
             </div>
           )}

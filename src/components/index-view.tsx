@@ -2,13 +2,16 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { applyProposal, checkMandate, valueOf } from "@/lib/engine";
+import { creatorFeeCents, type Order } from "@/lib/index-model";
+import { SignInLink } from "./account-form";
 import { HISTORY_DAYS } from "@/lib/history";
-import { compactUsd, pct, usd } from "@/lib/format";
+import { compactUsd, exactPct, pct, usd } from "@/lib/format";
 import { shortName, useMarket } from "@/lib/market";
 import { useStore, type Index } from "@/lib/store";
 import { THEME_LABEL, type Stock } from "@/lib/universe";
 import { PriceChart, Spark } from "./chart";
-import { BUY_BUTTON, Chip, Delta, IndexMark, Pills, QUIET_BUTTON, StockIcon, Toggle, Tray, WeightBar, sliceColor } from "./ui";
+import { BUY_BUTTON, Chip, Delta, IndexMark, Pills, QUIET_BUTTON, StockIcon, Tray, WeightBar, sliceColor } from "./ui";
 
 const RANGES = [
   { value: 7, label: "1W" },
@@ -21,31 +24,71 @@ const dayLabel = (daysAgo: number, now: number) =>
     ? "Today"
     : new Date(now - daysAgo * 86_400_000).toLocaleDateString("en-US", { month: "short", day: "numeric" });
 
-export function IndexView({ id, stocks }: { id: string; stocks: Stock[] }) {
+export function IndexView({ id, shared, stocks }: { id: string; shared: Index | null; stocks: Stock[] }) {
   const ready = useStore((s) => s.ready);
-  const index = useStore((s) => s.indexes.find((i) => i.id === id));
-  const approve = useStore((s) => s.approve);
-  const setAutoTrim = useStore((s) => s.setAutoTrim);
+  const saved = useStore((s) => s.indexes.find((i) => i.id === id));
+  const index = saved ?? shared;
+  const account = useStore((s) => s.account);
+  const transact = useStore((s) => s.transact);
+  const deskError = useStore((s) => s.error);
   const market = useMarket(stocks);
   const [range, setRange] = useState(30);
   const [hover, setHover] = useState<number | null>(null);
-  const [copied, setCopied] = useState(false);
+  const [shareLink, setShareLink] = useState("");
+  const [shareStatus, setShareStatus] = useState("");
   const [now] = useState(() => Date.now());
+
+  const [operationError, setOperationError] = useState("");
+  const [working, setWorking] = useState(false);
+
+  async function simulate(action: "approve" | "move" | "reset", options?: { symbol: string; factor: number }) {
+    if (working) return;
+    setWorking(true);
+    setOperationError("");
+    try { await transact({ action, indexId: id, ...options }); }
+    catch (cause) { setOperationError(cause instanceof Error ? cause.message : "Try again."); }
+    finally { setWorking(false); }
+  }
 
   if (!index)
     return ready ? (
       <div className="pt-24 text-center">
-        <h1 className="text-2xl font-medium">No index here</h1>
-        <Link href="/" className="mt-3 inline-block text-ink-2 underline underline-offset-4">
+        <h1 className="text-2xl font-medium">{deskError || "No index here"}</h1>
+        <Link href="/explore" className="mt-3 inline-block text-ink-2 underline underline-offset-4">
           Explore indexes
         </Link>
       </div>
-    ) : null;
+    ) : <p role="status" className="pt-10 text-sm text-ink-2">Loading index…</p>;
 
-  const { prices, bySymbol } = market;
+  const { bySymbol } = market;
+  const prices = market.pricesFor(index);
   const { nav, weights, cashWeight, series, parts, assets } = market.stats(index);
   const m = index.mandate;
-  const mine = index.creator === "you";
+  const mine = !!account && index.ownerId === account.id;
+  const topHoldings = [...parts].sort((a, b) => b.weight - a.weight).slice(0, 3);
+  const fee = m.feeBps ? `${m.feeBps / 100}% ${index.snapshotPrices ? "per year (archived)" : "per buy"}` : "None";
+  const permission = m.autoTrim ? `Auto-trim up to ${pct(m.maxAutoTrade, 0)} per rebalance` : "Creator approval required";
+  const proposal = index.pending ? checkMandate(index.positions, index.cash, prices, m) : null;
+  const after = proposal ? applyProposal(index.positions, index.cash, prices, proposal) : null;
+  const projected = after ? valueOf(after.positions, after.cash, prices) : null;
+
+  const share = async () => {
+    try {
+      const url = new URL(location.href);
+      url.hash = "";
+      if (!index.snapshotPrices) url.search = "";
+      setShareLink(url.href);
+      try {
+        await navigator.clipboard.writeText(url.href);
+        setShareStatus("Link copied");
+      } catch {
+        setShareStatus("Copy the link below");
+      }
+    } catch {
+      setShareLink("");
+      setShareStatus("Couldn’t create a share link.");
+    }
+  };
   const shownRange = series.slice(-Math.min(range, series.length));
   const shown = shownRange[hover ?? shownRange.length - 1];
   const delta = shown / shownRange[0] - 1;
@@ -54,7 +97,7 @@ export function IndexView({ id, stocks }: { id: string; stocks: Stock[] }) {
   return (
     <div className="pb-20 pt-4 lg:pb-0">
       <nav className="mb-5 flex items-center gap-2 text-[13px] font-medium text-ink-3">
-        <Link href="/" className="hover:text-ink">
+        <Link href="/explore" className="hover:text-ink">
           Explore
         </Link>
         <span aria-hidden>›</span>
@@ -63,30 +106,35 @@ export function IndexView({ id, stocks }: { id: string; stocks: Stock[] }) {
 
       <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-8 lg:grid-cols-[minmax(0,1fr)_360px]">
         <div className="space-y-10">
-          {index.pending && (
-            <section className="flex flex-wrap items-center justify-between gap-4 rounded-[22px] bg-note p-5">
-              <div className="min-w-0 max-w-xl">
-                <h2 className="text-[15px] font-semibold">
-                  {index.pending.breaches.map((b) => `${b.symbol} is at ${pct(b.weight)}`).join(", ")}, over the{" "}
-                  {pct(m.maxWeight, 0)} cap
-                </h2>
-                <p className="mt-1 text-[14px] text-ink-2">
-                  {index.pending.blockedBy}, so nothing has been traded.{" "}
-                  {mine
-                    ? `Approving sells ${index.pending.trades
-                        .filter((t) => t.side === "sell")
-                        .map((t) => `${usd(t.usd * index.supply)} of ${t.symbol}`)
-                        .join(" and ")} and spreads it across the other holdings.`
-                    : `Waiting for @${index.creator} to approve the trim.`}
-                </p>
-              </div>
+          {proposal && projected && (
+            <section className="rounded-[22px] border border-down/15 bg-note p-5" aria-label="Rebalance approval">
+              <p className="text-xs font-semibold uppercase tracking-wide text-down">Awaiting approval</p>
+              <h2 className="mt-1 text-lg font-semibold">
+                {proposal.breaches.map((b) => `${b.symbol} at ${pct(b.weight)}`).join(", ")} · {exactPct(m.maxWeight)} cap
+              </h2>
+              <p className="mt-2 text-sm text-ink-2">{proposal.blockedBy ?? "This trim is awaiting review"}. No trades have run.</p>
+              <table className="num mt-4 w-full text-left text-sm">
+                <thead className="text-xs text-ink-3">
+                  <tr><th scope="col">Allocation</th><th scope="col" className="text-right">Current</th><th scope="col" className="text-right">After trim</th></tr>
+                </thead>
+                <tbody className="divide-y divide-line">
+                  {index.positions.map((p, i) => (
+                    <tr key={p.symbol}>
+                      <th scope="row" className="py-2 font-medium">{p.symbol}</th>
+                      <td className="text-right">{exactPct(weights[i])}</td>
+                      <td className="text-right font-semibold">{pct(projected.weights[i])}</td>
+                    </tr>
+                  ))}
+                  <tr><th scope="row" className="py-2 font-medium">Cash</th><td className="text-right">{exactPct(cashWeight)}</td><td className="text-right font-semibold">{pct(projected.cashWeight)}</td></tr>
+                </tbody>
+              </table>
+              <p className="mt-2 text-sm text-ink-2">
+                {pct(proposal.turnover)} of the basket would be sold and reallocated within these holdings and cash.
+              </p>
               {mine && (
-                <button
-                  type="button"
-                  onClick={() => approve(index.id, prices)}
-                  className="h-11 shrink-0 rounded-full bg-ink px-5 text-[14px] font-semibold text-white transition-transform active:scale-[0.97]"
-                >
-                  Approve trim
+                <button type="button" onClick={() => void simulate("approve")} disabled={working}
+                  className="mt-4 h-11 rounded-full bg-ink px-5 text-sm font-semibold text-white">
+                  Approve this trim
                 </button>
               )}
             </section>
@@ -97,9 +145,9 @@ export function IndexView({ id, stocks }: { id: string; stocks: Stock[] }) {
               <div className="flex min-w-0 items-center gap-3.5">
                 <IndexMark weights={weights} hue={index.hue} size={50} />
                 <div className="min-w-0">
-                  <h1 className="truncate text-[24px] font-semibold tracking-[-0.01em]">{index.name}</h1>
+                  <h1 className="break-words text-[24px] font-semibold tracking-[-0.01em]">{index.name}</h1>
                   <div className="mt-1 flex flex-wrap gap-1.5">
-                    <Chip>@{index.creator}</Chip>
+                    <Chip>{index.snapshotPrices && index.creator === "you" ? "Shared by creator" : `@${index.creator}`}</Chip>
                     {index.themes.map((t) => (
                       <Chip key={t}>{THEME_LABEL[t]}</Chip>
                     ))}
@@ -108,18 +156,30 @@ export function IndexView({ id, stocks }: { id: string; stocks: Stock[] }) {
               </div>
               <button
                 type="button"
-                onClick={() => {
-                  void navigator.clipboard?.writeText(location.href);
-                  setCopied(true);
-                  setTimeout(() => setCopied(false), 1600);
-                }}
+                onClick={() => void share()}
                 className="h-9 shrink-0 rounded-full border border-line px-3.5 text-[13px] font-semibold transition-colors hover:bg-tray"
               >
-                {copied ? "Link copied" : "Share"}
+                Share
               </button>
             </div>
 
-            <div className="num mt-6 text-[36px] font-semibold leading-none tracking-[-0.02em]">{usd(shown)}</div>
+            {shareStatus && (
+              <div className="mt-3 rounded-xl bg-tray p-3 text-sm">
+                <p role="status">{shareStatus}</p>
+                {shareLink && (
+                  <>
+                    <p className="mt-1 text-ink-2">{index.snapshotPrices ? "Anyone with this link can view the saved snapshot." : "Anyone with this link can view this index and sign in to trade."}</p>
+                    <input aria-label="Share link" readOnly value={shareLink}
+                      onFocus={(event) => event.currentTarget.select()}
+                      className="mt-2 w-full rounded-lg border border-line bg-white px-2 py-1" />
+                  </>
+                )}
+              </div>
+            )}
+            {index.snapshotPrices && (
+              <p className="mt-3 text-sm font-medium text-ink-2">Shared snapshot · allocations and quotes captured at sharing</p>
+            )}
+            <div className="num mt-5 text-[36px] font-semibold leading-none tracking-[-0.02em]">{usd(shown)}</div>
             <div className="mt-2 flex items-center gap-2 text-[13px]">
               <Delta value={delta} className="font-medium" />
               <span className="num font-medium text-ink-2">
@@ -130,8 +190,17 @@ export function IndexView({ id, stocks }: { id: string; stocks: Stock[] }) {
                 {hover == null ? `Past ${RANGES.find((r) => r.value === range)?.label}` : dayLabel(shownRange.length - 1 - hover, now)}
               </span>
             </div>
-            <div className="mt-3">
-              <PriceChart key={range} values={shownRange} hover={hover} onHover={setHover} />
+            <p className="mt-4 break-words text-[15px] leading-relaxed text-ink-2">{index.prompt}</p>
+            <dl className="mt-3 grid grid-cols-2 border-t border-line sm:grid-cols-4">
+              <Stat k="Top holdings" v={topHoldings.map((p) => p.symbol).join(" · ")} />
+              <Stat k="Weight cap" v={exactPct(m.maxWeight)} />
+              <Stat k="Rebalancing" v={permission} />
+              <Stat k="Creator fee" v={fee} />
+            </dl>
+
+            <p className="mt-4 text-xs font-medium text-ink-3">Simulated performance · USD per unit</p>
+            <div className="mt-2">
+              <PriceChart key={range} values={shownRange} hover={hover} onHover={setHover} height={240} />
             </div>
             <div className="mt-3">
               <Pills options={RANGES} value={range} onChange={(v) => { setHover(null); setRange(v); }} />
@@ -141,13 +210,11 @@ export function IndexView({ id, stocks }: { id: string; stocks: Stock[] }) {
           <section>
             <h2 className="text-[20px] font-semibold tracking-[-0.01em]">Stats</h2>
             <dl className="mt-3 grid grid-cols-2 border-t border-line sm:grid-cols-4">
-              <Stat k="Assets" v={compactUsd(assets)} />
-              <Stat k="Holders" v={index.holders.toLocaleString()} />
-              <Stat k="Max per company" v={pct(m.maxWeight, 0)} />
-              <Stat k="Cash reserve" v={m.cashFloor ? pct(m.cashFloor, 0) : "None"} />
-              <Stat k="Creator fee" v={m.feeBps ? `${m.feeBps / 100}% a year` : "None"} />
+              {!index.snapshotPrices && <Stat k="Demo assets" v={compactUsd(assets)} />}
+              {!index.snapshotPrices && <Stat k="Demo holders" v={index.holders.toLocaleString()} />}
+              <Stat k="Cash reserve" v={m.cashFloor ? exactPct(m.cashFloor) : "None"} />
               <Stat k="Stocks" v={String(index.positions.length)} />
-              <Stat k="Past 3 months" v={<Delta value={series[series.length - 1] / series[0] - 1} />} />
+              <Stat k="Simulated 3M" v={<Delta value={series[series.length - 1] / series[0] - 1} />} />
               <Stat k="Published" v={ageDays ? `${ageDays} days ago` : "Today"} />
             </dl>
           </section>
@@ -162,7 +229,7 @@ export function IndexView({ id, stocks }: { id: string; stocks: Stock[] }) {
                 {index.positions.map((p, i) => {
                   const s = bySymbol.get(p.symbol);
                   const over = weights[i] > m.maxWeight + m.tolerance;
-                  const q = market.stock(p.symbol);
+                  const q = index.snapshotPrices ? null : market.stock(p.symbol, index.priceFactors?.[p.symbol]);
                   return (
                     <li key={p.symbol} className="flex items-center gap-3.5 border-b border-line px-5 py-3.5 last:border-0">
                       <StockIcon stock={s} size={36} />
@@ -171,12 +238,12 @@ export function IndexView({ id, stocks }: { id: string; stocks: Stock[] }) {
                           <span className="truncate text-[15px] font-medium">{s ? shortName(s.name) : p.symbol}</span>
                           <span className="text-[12px] font-medium text-ink-3">{p.symbol}</span>
                         </div>
-                        <div className="truncate text-[13px] text-ink-2">{index.reasons[p.symbol]?.why}</div>
+                        <div className="text-[13px] text-ink-2">{index.reasons[p.symbol]?.why}</div>
                       </div>
-                      <Spark values={q.series.slice(-30)} className="hidden h-8 w-[84px] md:block" />
+                      {q && <Spark values={q.series.slice(-30)} className="hidden h-8 w-[84px] md:block" />}
                       <div className="hidden w-20 text-right sm:block">
                         <div className="num text-[14px]">{usd(prices[p.symbol] ?? 0)}</div>
-                        <Delta value={q.d1} className="text-[12px]" />
+                        {q && <Delta value={q.d1} className="text-[12px]" />}
                       </div>
                       <div className="w-[92px] shrink-0 text-right">
                         <div className={`num flex items-center justify-end gap-2 text-[17px] font-semibold ${over ? "text-down" : ""}`}>
@@ -184,20 +251,20 @@ export function IndexView({ id, stocks }: { id: string; stocks: Stock[] }) {
                             className="h-2.5 w-2.5 rounded-full"
                             style={{ background: over ? "#ff5000" : sliceColor(index.hue, i, index.positions.length) }}
                           />
-                          {pct(weights[i])}
+                          {exactPct(weights[i])}
                         </div>
                         <div className="num text-[12px] text-ink-3">
-                          {over ? `over ${pct(m.maxWeight, 0)} cap` : `target ${pct(p.target)}`}
+                          {over ? `over ${exactPct(m.maxWeight)} cap` : `target ${exactPct(p.target)}`}
                         </div>
                       </div>
                     </li>
                   );
                 })}
-                {cashWeight > 0.001 && (
+                {cashWeight > 0 && (
                   <li className="flex items-center gap-3.5 px-5 py-3.5">
                     <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-tray text-[15px] font-semibold text-ink-2">$</span>
                     <div className="flex-1 text-[15px] font-medium">Cash</div>
-                    <div className="num text-[17px] font-semibold">{pct(cashWeight)}</div>
+                    <div className="num text-[17px] font-semibold">{exactPct(cashWeight)}</div>
                   </li>
                 )}
               </ul>
@@ -206,24 +273,12 @@ export function IndexView({ id, stocks }: { id: string; stocks: Stock[] }) {
 
           <section>
             <h2 className="text-[20px] font-semibold tracking-[-0.01em]">Rules</h2>
-            <p className="mt-1 text-[14px] text-ink-3">Locked when the index was published. Built from: “{index.prompt}”</p>
+            <p className="mt-1 text-sm text-ink-3">Locked at publication.</p>
             <ul className="mt-3 divide-y divide-line border-y border-line text-[15px]">
-              <li className="py-3">No company above {pct(m.maxWeight, 0)} of the index.</li>
-              {m.cashFloor > 0 && <li className="py-3">At least {pct(m.cashFloor, 0)} kept in cash.</li>}
-              <li className="flex items-center justify-between gap-4 py-3">
-                <span>
-                  {m.autoTrim
-                    ? `May trim an over-cap stock without asking, up to ${pct(m.maxAutoTrade, 0)} of the index at a time.`
-                    : "Must ask the creator before every trade."}
-                </span>
-                {mine && <Toggle on={m.autoTrim} onChange={(on) => setAutoTrim(index.id, on, prices)} label="Trim automatically" />}
-              </li>
-              <li className="py-3">Can never add a stock or send assets elsewhere. Holders can sell at any time.</li>
-              <li className="py-3">
-                {m.feeBps
-                  ? `@${index.creator} earns ${m.feeBps / 100}% a year of what is held, about ${usd((assets * m.feeBps) / 10_000)} a year at today's size.`
-                  : "No creator fee."}
-              </li>
+              <li className="py-3">Target cap of {exactPct(m.maxWeight)} per company. A trim is triggered after {m.tolerance * 100} percentage point{m.tolerance === 0.01 ? "" : "s"} of drift past the cap.</li>
+              {m.cashFloor > 0 && <li className="py-3">At least {exactPct(m.cashFloor)} cash after a rebalance, when proceeds allow.</li>}
+              <li className="py-3">{permission}. Rebalances can only trade existing holdings and cash.</li>
+              <li className="py-3">Creator fee: {fee}.{!index.snapshotPrices && " Any purchase fee is shown in the order review and credited to the creator."}</li>
             </ul>
             {index.flags.some((f) => f.kind !== "excluded") && (
               <div className="mt-4 rounded-[22px] bg-note p-5">
@@ -242,7 +297,7 @@ export function IndexView({ id, stocks }: { id: string; stocks: Stock[] }) {
             )}
           </section>
 
-          <section>
+          {index.log.length > 0 && <section>
             <h2 className="text-[20px] font-semibold tracking-[-0.01em]">Activity</h2>
             <ul className="mt-3 divide-y divide-line border-y border-line">
               {index.log.map((e, i) => (
@@ -254,12 +309,18 @@ export function IndexView({ id, stocks }: { id: string; stocks: Stock[] }) {
                 </li>
               ))}
             </ul>
-          </section>
+          </section>}
         </div>
 
         <div id="trade" className="scroll-mt-4 space-y-4 lg:sticky lg:top-6">
-          <TradeCard index={index} nav={nav} weights={weights} cashWeight={cashWeight} stocks={stocks} />
-          <MarketCard index={index} stocks={stocks} />
+          <TradeCard index={index} nav={nav} weights={weights} cashWeight={cashWeight} ready={ready && !!saved} />
+          {mine && (
+            <>
+              <Link href="/creator" className="block text-center text-sm font-semibold underline underline-offset-4">View holders and creator earnings</Link>
+              <MarketCard index={index} working={working} simulate={simulate} />
+            </>
+          )}
+          {operationError && <p role="alert" className="text-sm text-down">{operationError}</p>}
         </div>
       </div>
 
@@ -267,7 +328,7 @@ export function IndexView({ id, stocks }: { id: string; stocks: Stock[] }) {
         href="#trade"
         className="fixed inset-x-5 bottom-4 z-10 grid h-12 place-items-center rounded-full bg-up-line text-[15px] font-semibold text-ink shadow-[0_6px_20px_rgb(0_0_0/0.18)] lg:hidden"
       >
-        Buy {index.name}
+        Trade {index.name}
       </a>
     </div>
   );
@@ -282,147 +343,152 @@ function Stat({ k, v }: { k: string; v: React.ReactNode }) {
   );
 }
 
-type Step = "edit" | "review" | "done";
+type Review = {
+  id: string;
+  cents: number;
+  price: number;
+  fee: number;
+  sellAll: boolean;
+};
 
-function TradeCard({
-  index,
-  nav,
-  weights,
-  cashWeight,
-  stocks,
-}: {
-  index: Index;
-  nav: number;
-  weights: number[];
-  cashWeight: number;
-  stocks: Stock[];
+function TradeCard({ index, nav, weights, cashWeight, ready }: {
+  index: Index; nav: number; weights: number[]; cashWeight: number; ready: boolean;
 }) {
-  const usdc = useStore((s) => s.usdc);
+  const account = useStore((s) => s.account);
+  const buyingPower = useStore((s) => s.usdc);
   const held = useStore((s) => s.held[index.id]);
-  const buy = useStore((s) => s.buy);
-  const redeem = useStore((s) => s.redeem);
-  const { prices } = useMarket(stocks);
+  const transact = useStore((s) => s.transact);
   const [side, setSide] = useState<"buy" | "sell">("buy");
-  const [amount, setAmount] = useState("1000");
-  const [step, setStep] = useState<Step>("edit");
+  const [amount, setAmount] = useState("");
+  const [sellAll, setSellAll] = useState(false);
+  const [review, setReview] = useState<Review | null>(null);
+  const [receipt, setReceipt] = useState<Order | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
 
-  const value = Math.max(0, Number(amount) || 0);
   const holding = (held?.tokens ?? 0) * nav;
-  const limit = side === "buy" ? usdc : holding;
-  const tooMuch = value > limit + 0.005;
+  const holdingCents = Math.round(holding * 100);
+  const validAmount = /^\d+(\.\d{1,2})?$/.test(amount);
+  const cents = side === "sell" && sellAll ? holdingCents : validAmount ? Math.round(Number(amount) * 100) : 0;
+  const bps = index.ownerId && index.ownerId !== account?.id ? index.mandate.feeBps : 0;
+  const fee = side === "buy" ? creatorFeeCents(cents, bps) : 0;
+  const over = side === "buy" ? cents + fee > Math.round(buyingPower * 100) : cents > holdingCents;
+  const canReview = ready && Number.isSafeInteger(cents) && cents > 0 && Number.isFinite(nav) && nav > 0 && !over;
   const verb = side === "buy" ? "Buy" : "Sell";
+  const changedQuote = review !== null && Math.abs(nav / review.price - 1) > 0.005;
 
-  const submit = () => {
-    if (side === "buy") buy(index.id, value, prices);
-    else redeem(index.id, Math.min(held?.tokens ?? 0, value / nav), prices);
-    setStep("done");
-  };
+  async function submit() {
+    if (!review || busy || changedQuote) return;
+    setBusy(true); setError("");
+    try {
+      const { order } = await transact({ action: "trade", order: {
+        orderId: review.id, indexId: index.id, side, cents: review.cents, sellAll: review.sellAll, quote: review.price,
+      } });
+      if (!order) throw new Error("Couldn’t retrieve your order receipt.");
+      setReceipt(order);
+      setReview(null);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
 
-  if (step === "done")
-    return (
-      <Tray>
-        <div className="p-6 text-center">
-          <span className="mx-auto grid h-12 w-12 place-items-center rounded-full bg-up-line">
-            <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden>
-              <path d="M4.5 10.5l3.5 3.5 7.5-8" stroke="#0e0e0f" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-          </span>
-          <h2 className="mt-4 text-[18px] font-semibold">
-            You {side === "buy" ? "bought" : "sold"} {usd(value)} of {index.name}
-          </h2>
-          <p className="mt-1 text-[14px] text-ink-2">
-            {side === "buy"
-              ? `One purchase, spread across ${index.positions.length} stocks.`
-              : "The cash is back in your balance."}
-          </p>
-          <Link href="/portfolio" className={`${BUY_BUTTON} mt-5 grid place-items-center`}>
-            View portfolio
-          </Link>
-          <button type="button" onClick={() => setStep("edit")} className={`${QUIET_BUTTON} mt-1`}>
-            Done
-          </button>
-        </div>
-      </Tray>
-    );
+  if (!account || index.snapshotPrices) return (
+    <Tray>
+      <div className="p-5">
+        <h2 className="text-lg font-semibold">Trade {index.name}</h2>
+        <p className="mt-2 text-sm text-ink-2">{index.snapshotPrices ? "This saved snapshot shows the basket at the time it was shared." : "Sign in to buy this index or sell units you own. Demo accounts start with $10,000."}</p>
+        {!index.snapshotPrices && <SignInLink next={`/i/${index.id}#trade`} className={`${BUY_BUTTON} mt-4 grid place-items-center`}>Sign in to trade</SignInLink>}
+      </div>
+    </Tray>
+  );
+
+  if (receipt) return (
+    <Tray>
+      <div className="p-5">
+        <p className="text-sm font-semibold text-up">Demo order filled</p>
+        <h2 className="mt-1 text-lg font-semibold">{receipt.side === "buy" ? "Bought" : "Sold"} {index.name}</h2>
+        <dl className="mt-3 divide-y divide-line text-sm">
+          <Row k="Units" v={receipt.units.toFixed(4)} />
+          <Row k="Fill price" v={usd(receipt.price)} />
+          <Row k="Creator fee" v={usd(receipt.fee)} />
+          <Row k={receipt.side === "buy" ? "Total paid" : "Proceeds"} v={usd(receipt.amount + receipt.fee)} />
+        </dl>
+        <Link href="/portfolio" className={`${BUY_BUTTON} mt-4 grid place-items-center`}>View portfolio</Link>
+        <button type="button" onClick={() => { setReceipt(null); setAmount(""); setSide("buy"); setSellAll(false); }} className={QUIET_BUTTON}>Done</button>
+      </div>
+    </Tray>
+  );
 
   return (
     <Tray>
       <div className="p-5">
-        <div className="flex items-center justify-between gap-3">
-          <h2 className="truncate text-[17px] font-semibold">
-            {step === "review" ? "Review order" : `${verb} ${index.name}`}
-          </h2>
-          {step === "edit" && holding > 0 && (
-            <Pills
-              options={[
-                { value: "buy", label: "Buy" },
-                { value: "sell", label: "Sell" },
-              ]}
-              value={side}
-              onChange={(v) => {
-                setSide(v);
-                setAmount(v === "sell" ? holding.toFixed(2) : "1000");
-              }}
-            />
-          )}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="min-w-0 text-lg font-semibold">{review ? "Review order" : `Trade ${index.name}`}</h2>
+          {!review && <Pills options={[{ value: "buy", label: "Buy" }, { value: "sell", label: "Sell" }]}
+            value={side} onChange={(next) => { setSide(next); setAmount(""); setSellAll(false); setError(""); }} />}
         </div>
-
-        {step === "edit" ? (
+        <p className="mt-2 text-xs text-ink-2">Simulated market order · USD</p>
+        {error && <p role="alert" className="mt-3 text-sm text-down">{error}</p>}
+        {review ? (
           <>
-            <label className="mt-4 flex items-center justify-between gap-3 border-b border-line pb-3">
-              <span className="text-[14px] font-medium">Amount</span>
-              <span className="flex items-baseline rounded-lg border border-line px-3 py-2 focus-within:border-ink">
-                <span className="text-[16px] text-ink-3">$</span>
-                <input
-                  inputMode="decimal"
-                  value={amount}
-                  onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ""))}
-                  aria-label="Amount in dollars"
-                  className="num w-24 bg-transparent text-right text-[16px] font-medium outline-none"
-                />
-              </span>
-            </label>
-            <dl className="divide-y divide-line text-[14px]">
-              <Row k="Price" v={usd(nav)} />
-              <Row k="Est. tokens" v={(value / nav).toFixed(4)} />
+            <p className="mt-3 text-sm font-medium">{verb} {review.sellAll ? "your full position in" : usd(review.cents / 100) + " of"} {index.name}</p>
+            <dl className="mt-2 divide-y divide-line text-sm">
+              <Row k="Estimated price per unit" v={usd(review.price)} />
+              <Row k="Estimated units" v={(review.sellAll ? held?.tokens ?? 0 : review.cents / 100 / review.price).toFixed(4)} />
+              {side === "buy" && <Row k="Creator fee" v={usd(review.fee / 100)} />}
+              <Row k={side === "buy" ? "Total debit" : "Estimated proceeds"} v={usd((review.cents + review.fee) / 100)} />
             </dl>
-            <p className={`mt-3 text-[13px] ${tooMuch ? "text-down" : "text-ink-3"}`}>
-              {side === "buy" ? `${usd(usdc)} demo USDC available` : `${usd(holding)} available to sell`}
-            </p>
-            <button type="button" disabled={!value || tooMuch} onClick={() => setStep("review")} className={`${BUY_BUTTON} mt-4`}>
-              Review order
+            {side === "buy" && (
+              <details className="mt-3 rounded-xl bg-tray p-3 text-sm">
+                <summary className="cursor-pointer font-medium">See what you’re buying</summary>
+                <dl className="divide-y divide-line">
+                  {index.positions.map((position, i) => <Row key={position.symbol} k={position.symbol} v={usd(review.cents / 100 * weights[i])} />)}
+                  {cashWeight > 0 && <Row k="Cash" v={usd(review.cents / 100 * cashWeight)} />}
+                </dl>
+              </details>
+            )}
+            {changedQuote && <p className="mt-3 text-sm text-down">The quote changed. Edit to review a fresh estimate.</p>}
+            <button type="button" disabled={busy || changedQuote} onClick={() => void submit()} className={`${BUY_BUTTON} mt-4`}>
+              {busy ? "Placing order…" : `Confirm ${side}`}
             </button>
+            <button type="button" disabled={busy} onClick={() => { setReview(null); setError(""); }} className={QUIET_BUTTON}>Edit order</button>
           </>
+        ) : side === "sell" && !held ? (
+          <p className="mt-4 text-sm text-ink-2">You have no units of this index to sell.</p>
         ) : (
           <>
-            <p className="mt-3 text-[14px] text-ink-2">
-              {verb} {usd(value)} of {index.name} at {usd(nav)}.{" "}
-              {side === "buy" ? "Your money is split like this:" : "These are sold for you:"}
-            </p>
-            <dl className="mt-3 divide-y divide-line text-[14px]">
-              {index.positions.map((p, i) => (
-                <Row key={p.symbol} k={p.symbol} v={usd(value * weights[i])} />
-              ))}
-              {cashWeight > 0.001 && <Row k="Cash" v={usd(value * cashWeight)} />}
-              <Row k="Creator fee" v={index.mandate.feeBps ? `${index.mandate.feeBps / 100}% a year` : "None"} />
+            <label className="mt-4 flex items-center justify-between gap-3 rounded-xl border border-line px-3 py-2">
+              <span className="text-sm font-medium">Amount in dollars</span>
+              <input inputMode="decimal" aria-label="Amount in dollars" maxLength={12}
+                value={sellAll ? (holdingCents / 100).toFixed(2) : amount}
+                onChange={(event) => { setAmount(event.target.value.replace(/[^\d.]/g, "")); setSellAll(false); }}
+                placeholder="0.00" className="num w-24 py-1 text-right text-lg font-semibold" />
+            </label>
+            <div className="mt-2 flex flex-wrap gap-2">
+              {side === "buy" ? [25, 100, 500, 1000].map((preset) =>
+                <button type="button" key={preset} onClick={() => setAmount(String(preset))}
+                  className="rounded-full bg-tray px-3 py-1.5 text-xs font-medium">{usd(preset, 0)}</button>
+              ) : <button type="button" onClick={() => setSellAll(true)} className="rounded-full bg-tray px-3 py-1.5 text-xs font-semibold">Sell all</button>}
+            </div>
+            <dl className="mt-2 divide-y divide-line text-sm">
+              <Row k={side === "buy" ? "Buying power" : "Position value"} v={usd(side === "buy" ? buyingPower : holding)} />
+              <Row k="Price per unit" v={usd(nav)} />
+              {side === "buy" && <Row k="Creator fee" v={bps ? `${bps / 100}% per buy` : "None"} />}
             </dl>
-            <button type="button" onClick={submit} className={`${BUY_BUTTON} mt-4`}>
-              {verb} {usd(value)}
-            </button>
-            <button type="button" onClick={() => setStep("edit")} className={`${QUIET_BUTTON} mt-1`}>
-              Edit
-            </button>
+            <button type="button" disabled={!canReview} onClick={() => {
+              setError("");
+              setReview({ id: crypto.randomUUID(), cents, price: nav, fee, sellAll });
+            }} className={`${BUY_BUTTON} mt-3`}>Review order</button>
+            {over && <p className="mt-2 text-sm text-down">This exceeds your {side === "buy" ? "buying power" : "position value"}.</p>}
           </>
         )}
       </div>
-      {step === "edit" && holding > 0 && (
-        <div className="flex items-center justify-between border-t border-line px-5 py-3.5 text-[14px]">
-          <span className="text-ink-3">Your position</span>
-          <span className="num font-medium">
-            {usd(holding)} <Delta value={held && held.cost ? holding / held.cost - 1 : 0} className="ml-1 text-[12px]" />
-          </span>
-        </div>
-      )}
+      {!review && held && <div className="border-t border-line px-5 py-3 text-sm">
+        <p className="font-semibold">Your position</p>
+        <p className="num mt-1 text-ink-2">{held.tokens.toFixed(4)} units · {usd(holding)} <Delta value={held.cost ? holding / held.cost - 1 : 0} /></p>
+      </div>}
     </Tray>
   );
 }
@@ -442,10 +508,10 @@ const MOVES = [
   { label: "−20%", factor: 0.8 },
 ];
 
-function MarketCard({ index, stocks }: { index: Index; stocks: Stock[] }) {
-  const movePrice = useStore((s) => s.movePrice);
-  const resetPrices = useStore((s) => s.resetPrices);
-  const moved = useStore((s) => Object.keys(s.shocks).length > 0);
+function MarketCard({ index, working, simulate }: {
+  index: Index; working: boolean; simulate: (action: "move" | "reset", options?: { symbol: string; factor: number }) => Promise<void>;
+}) {
+  const moved = Object.keys(index.priceFactors ?? {}).length > 0;
   const [symbol, setSymbol] = useState(index.positions[0]?.symbol ?? "");
 
   return (
@@ -453,7 +519,7 @@ function MarketCard({ index, stocks }: { index: Index; stocks: Stock[] }) {
       <div className="flex items-center justify-between text-[13px] font-medium text-ink-3">
         <span>Demo control: move a stock price</span>
         {moved && (
-          <button type="button" onClick={() => resetPrices(stocks)} className="font-semibold text-ink underline underline-offset-4">
+          <button type="button" disabled={working} onClick={() => void simulate("reset")} className="font-semibold text-ink underline underline-offset-4">
             Reset
           </button>
         )}
@@ -473,7 +539,7 @@ function MarketCard({ index, stocks }: { index: Index; stocks: Stock[] }) {
           <button
             key={mv.label}
             type="button"
-            onClick={() => movePrice(symbol, mv.factor, stocks)}
+            disabled={working} onClick={() => void simulate("move", { symbol, factor: mv.factor })}
             className="num h-9 rounded-full bg-tray px-3 text-[13px] font-medium transition-colors hover:bg-ink hover:text-white"
           >
             {mv.label}
