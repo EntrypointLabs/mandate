@@ -5,7 +5,9 @@ import { adaptMandate } from "./mandate.mjs";
 
 const source = "https://cash.app/";
 const cdn = "https://cash-f.squarecdn.com";
-const output = fileURLToPath(new URL("./site/", import.meta.url));
+const hosted = process.argv.includes("--vercel");
+const assetBase = hosted ? "/mandate-preview" : "";
+const output = fileURLToPath(new URL(hosted ? "../public/mandate-preview/" : "./site/", import.meta.url));
 const userAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
 async function fetchPublishedAsset(url) {
@@ -53,23 +55,27 @@ async function localize(url) {
 await Promise.all(assetLinks.map(localize));
 
 let page = original
-  .replace("<head>", '<head><script>globalThis.TURBOPACK_CHUNK_BASE_PATH = "/_next/";</script>')
+  .replace("<head>", `<head><script>globalThis.TURBOPACK_CHUNK_BASE_PATH = "${assetBase}/_next/";</script>`)
   .replace(/<script\b[^>]*\bid="coframe-setup"[^>]*>[\s\S]*?<\/script>/i, "")
   .replace(/"coframeEnabled":true/g, '"coframeEnabled":false')
   .replace(/"cash-frontend-marketing-gtm-visibility":true/g, '"cash-frontend-marketing-gtm-visibility":false')
   .replace(/"cash-frontend-marketing-refer-show-fullstory":true/g, '"cash-frontend-marketing-refer-show-fullstory":false')
-  .replace("</head>", '<meta name="robots" content="noindex, nofollow"><script src="/preview-navigation.js" defer></script></head>');
+  .replace("</head>", `<meta name="robots" content="noindex, nofollow"><script src="${assetBase}/preview-navigation.js" defer></script></head>`);
 
 for (const url of assetLinks) {
-  const localPath = url.slice(prefix.length);
+  const localPath = assetBase + url.slice(prefix.length);
   page = page.replaceAll(`"${url}"`, `"${localPath}"`);
 }
 
 const reference = process.argv.includes("--reference");
+if (hosted) {
+  await copyFile(fileURLToPath(new URL("./navigation.js", import.meta.url)), join(output, "preview-navigation.js"));
+}
 if (!reference) {
   const media = join(output, "mandate-media");
   await cp(fileURLToPath(new URL("./media/", import.meta.url)), media, { recursive: true });
   await copyFile(fileURLToPath(new URL("../public/brand/base-square.svg", import.meta.url)), join(media, "base-square.svg"));
 }
-await writeFile(join(output, "index.html"), reference ? page : adaptMandate(page));
+const app = hosted ? "" : new URL(process.env.MANDATE_PREVIEW_APP_ORIGIN ?? "http://127.0.0.1:3416").origin;
+await writeFile(join(output, "index.html"), reference ? page : adaptMandate(page, app, `${assetBase}/mandate-media`));
 console.log(`Assembled Cash App homepage build ${build} with ${downloaded.size} published scripts and stylesheets.`);

@@ -45,3 +45,4 @@ next-env.d.ts
 
 # Generated files for the separate landing preview
 /cash-app-preview/site/
+/public/mandate-preview/

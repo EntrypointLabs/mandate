@@ -2,8 +2,6 @@ import { adaptRemainingSections } from "./landing-sections.mjs";
 
 const title = "Mandate | Stock indexes on Base";
 const description = "Build a basket of stocks, set the weights, and share it as one index. Explore and trade sample indexes with demo buying power.";
-const app = new URL(process.env.MANDATE_PREVIEW_APP_ORIGIN ?? "http://127.0.0.1:3416").origin;
-const media = "/mandate-media";
 
 const escapeHtml = (value) => value.replace(/[&<>"']/g, (character) => ({
   "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#x27;",
@@ -23,7 +21,7 @@ function updateButton(button, link, label, html) {
   return html.replace(previous, `href="${escapeHtml(link)}">${escapeHtml(label)}`);
 }
 
-export function adaptMandate(page) {
+export function adaptMandate(page, app, media) {
   const dataTag = page.match(/(<script id="__NEXT_DATA__"[^>]*>)([\s\S]*?)(<\/script>)/);
   if (!dataTag) throw new Error("Could not find the homepage content model.");
   const route = JSON.parse(dataTag[2]);
@@ -89,7 +87,7 @@ export function adaptMandate(page) {
     .replaceAll(escapeHtml(oldHead.description), escapeHtml(description))
     .replace(/<link[^>]+rel="canonical"[^>]*>/, "")
     .replace(/<script type="application\/ld\+json"[^>]*>[\s\S]*?<\/script>/g, "")
-    .replace("</head>", '<link rel="stylesheet" href="/mandate-media/mandate.css"></head>');
+    .replace("</head>", `<link rel="stylesheet" href="${media}/mandate.css"></head>`);
   props.globalHeadModel = {
     title,
     description,
