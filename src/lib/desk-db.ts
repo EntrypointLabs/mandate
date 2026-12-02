@@ -1,5 +1,6 @@
 import { createHash, randomBytes, randomUUID, scryptSync, timingSafeEqual } from "node:crypto";
 import { mkdirSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
 import { DatabaseSync, type SQLOutputValue } from "node:sqlite";
 import { z } from "zod";
@@ -13,9 +14,15 @@ type Row = Record<string, SQLOutputValue>;
 type UserRow = { id: string; email: string; handle: string; password: string; cents: number };
 let database: DatabaseSync | undefined;
 
+export function usesPreviewDatabase() {
+  return process.env.VERCEL_ENV === "preview" && !process.env.MANDATE_DEMO_DB;
+}
+
 function db() {
   if (database) return database;
-  const file = process.env.MANDATE_DEMO_DB ?? resolve(".mandate-data", "desk.sqlite");
+  const file = process.env.MANDATE_DEMO_DB ?? (usesPreviewDatabase()
+    ? resolve(tmpdir(), "mandate-desk.sqlite")
+    : resolve(".mandate-data", "desk.sqlite"));
   if (file !== ":memory:") mkdirSync(dirname(file), { recursive: true });
   const connection = new DatabaseSync(file);
   connection.exec(`

@@ -5,6 +5,7 @@ import { useState } from "react";
 import { compactUsd, usd } from "@/lib/format";
 import { useMarket } from "@/lib/market";
 import type { Index } from "@/lib/index-model";
+import { useStore } from "@/lib/store";
 import { THEME_LABEL, type Stock, type Theme } from "@/lib/universe";
 import { Spark } from "./chart";
 import { Delta, IndexMark, Pills, Tray } from "./ui";
@@ -19,7 +20,13 @@ const FILTERS: { value: Filter; label: string }[] = [
   })),
 ];
 
-export function ExploreMarket({ stocks, indexes }: { stocks: Stock[]; indexes: Index[] }) {
+export function ExploreMarket({ stocks, initialIndexes, usePreviewCatalog }: {
+  stocks: Stock[];
+  initialIndexes: Index[];
+  usePreviewCatalog: boolean;
+}) {
+  const previewIndexes = useStore((state) => usePreviewCatalog && state.ready && !state.error ? state.indexes : undefined);
+  const indexes = previewIndexes ?? initialIndexes;
   const { stats } = useMarket(stocks);
   const [filter, setFilter] = useState<Filter>("all");
 

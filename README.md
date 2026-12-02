@@ -8,6 +8,8 @@ Use Node.js 24 and pnpm. Run `pnpm install` and `pnpm dev --port 3411`. Open htt
 
 The Node server stores accounts, published baskets, orders, balances, and creator fees in SQLite at `.mandate-data/desk.sqlite`. Set `MANDATE_DEMO_DB` to an absolute path on a persistent volume to keep that state across server restarts. Serve the demo from one Node deployment with that volume. Share links use the deployment’s web address.
 
+Vercel pull request previews without a configured database use temporary SQLite storage. Demo accounts and orders may reset when the function instance changes.
+
 ## Try both sides
 
 1. Create a demo account and publish a basket with a creator fee.
