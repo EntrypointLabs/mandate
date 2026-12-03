@@ -1,9 +1,6 @@
-import snapshot from "./stocks.snapshot.json";
 import {
   applyProposal,
-  buildBasket,
   checkMandate,
-  parsePrefs,
   type Basket,
   type Flag,
   type Mandate,
@@ -11,13 +8,31 @@ import {
   type Prices,
   type Proposal,
 } from "./engine";
+import type { FeeChange } from "./fees";
 import { exactPct, pct, slug } from "./format";
 import type { Stock, Theme } from "./universe";
 
 export type LogEntry = {
   at: number;
-  kind: "published" | "bought" | "redeemed" | "auto" | "approved" | "needs-approval";
+  kind: "published" | "bought" | "redeemed" | "auto" | "approved" | "needs-approval" | "fee" | "visibility";
   text: string;
+};
+
+/**
+ * What a reader who hasn't bought a gated index gets instead of its basket. Computed on the server from the
+ * full positions, so the chart and stats still work without sending the holdings.
+ */
+export type LockedView = {
+  /** Number of stocks in the basket. */
+  holdings: number;
+  /** The largest one or two holdings, shown as a teaser. */
+  teaser: { symbol: string; weight: number }[];
+  nav: number;
+  series: number[];
+  cashWeight: number;
+  /** Anonymous slice sizes for the index's mark: the teaser's weights, then the rest split evenly. */
+  mark: number[];
+  pendingTrim: boolean;
 };
 
 export type Index = {
@@ -42,6 +57,14 @@ export type Index = {
   pending: Proposal | null;
   snapshotPrices?: Prices;
   log: LogEntry[];
+  /** Short public description. Falls back to a summary of the themes and rules. */
+  description?: string;
+  /** True when the creator chose to show the full basket to everyone. Gated by default. */
+  publicBasket?: boolean;
+  /** A fee increase announced in advance; see `planFeeChange`. */
+  feeChange?: FeeChange | null;
+  /** Present only on a redacted copy: the basket is hidden from this reader. */
+  locked?: LockedView;
 };
 
 export const LAUNCH_PRICE = 100;
@@ -104,37 +127,6 @@ function hueOf(name: string) {
   let h = 0;
   for (const c of name) h = (h * 31 + c.charCodeAt(0)) % 360;
   return h;
-}
-
-const SEEDS = [
-  { name: "Robots at Work", hue: 152, prompt: "Robotics, no crypto, max 25% per company, keep 5% in cash" },
-  { name: "Compute Stack", hue: 262, prompt: "AI and chips, max 20% per company" },
-  { name: "Quiet Giants", hue: 212, prompt: "Big tech, no social media, max 20% per company, 10% cash" },
-];
-
-export function seedIndexes(): Index[] {
-  const stocks = snapshot as Stock[];
-  const prices = pricesFrom(stocks, {});
-  return SEEDS.map(({ prompt, ...seed }) => {
-    const prefs = parsePrefs(prompt, stocks);
-    return { ...draftIndex({
-      ...seed,
-      creator: "mandate",
-      createdAt: Date.UTC(2026, 8, 1),
-      prompt,
-      themes: prefs.themes,
-      basket: buildBasket(prefs, stocks),
-      mandate: {
-        maxWeight: prefs.maxWeight,
-        cashFloor: prefs.cash,
-        tolerance: 0.01,
-        autoTrim: true,
-        maxAutoTrade: 0.1,
-        feeBps: 0,
-      },
-      prices,
-    }), sample: true };
-  });
 }
 
 export function settle(index: Index, prices: Prices): Index {

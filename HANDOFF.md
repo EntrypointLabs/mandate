@@ -20,7 +20,9 @@ Season, Programmable Stock Markets track, under the "Build-your-own stock indexe
 | Wallet and on-chain buy/redeem/trim | Built into the index page; switches on once the contracts are deployed |
 | Terms and Privacy | `/terms`, `/privacy`, linked from sign-up and the footer |
 | Landing | Our own code (`src/components/landing.tsx`, `src/app/landing.css`) |
-| Tests | 55, Vitest: engine, Blob sync, vault, deploy |
+| Creator fees | Any fee from 0% to 5% per purchase, editable in Creator Studio (cuts at once, rises after 7 days' notice) |
+| Gated baskets | Full holdings only for the creator, holders and past buyers; redacted on the server |
+| Tests | 74, Vitest: engine, fees, gating, Blob sync, vault, deploy |
 
 ## To do by hand
 
@@ -56,6 +58,64 @@ These need an account or a key this repository can't hold.
 - **Storage:** the SQLite file is synced to one private Vercel Blob with ETag-checked writes
   (`src/lib/desk-sync.ts`). Chosen because it needs no new vendor and keeps the existing SQL. Fine for
   demo traffic; every write uploads the whole file, so move to Postgres if usage grows.
+
+## Creator fees and gated baskets (3 December 2026)
+
+**Fee cap: 5.00% per purchase** (`MAX_FEE_BPS = 500` in `src/lib/fees.ts`), in steps of 0.01% (whole basis points).
+Traditional fund front-end loads top out around 5.75%, and above about 5% a one-off fee eats most of a year's
+expected return. Enforced by zod (`feeBpsSchema`) on publish, on fee edits and on orders, not only in the form.
+
+**Fee edits** (Creator Studio, `updateIndexSettings` in `desk-db.ts`, rules in `planFeeChange`):
+- A cut applies immediately. A rise is scheduled 7 days ahead (`FEE_NOTICE_DAYS`) and shown on the index page
+  ("Rising to 2% on …"). Setting the current fee again cancels a scheduled rise.
+- Every order carries the fee rate the buyer reviewed (`feeBps`). The server charges the fee in force, and
+  refuses the order ("The creator fee changed. Review the order again.") if that fee is higher than the one shown.
+  If it's lower, the buyer pays the lower fee. So nobody pays more than what they saw.
+- Each change goes into the index's Activity log (kind `fee`; visibility changes are kind `visibility`).
+
+**Who sees the basket.** Gated by default, including the three samples. The full basket goes to the creator,
+anyone holding the index, and anyone who has ever bought it (it stays visible after they sell). Creators can
+choose to publish openly: the "Show the full basket to everyone" toggle, off by default, in the composer and in
+Creator Studio.
+
+Everyone else gets `redactIndex()` (`src/lib/gate.ts`), applied in `readDesk`/`readPublicIndex`. They see the
+name, creator, themes, a public description, the rules and fee, the number of stocks, cash, the performance
+chart and stats (computed on the server from the full basket), and a teaser: the largest holding for 3 to 4
+stocks, the largest two for 5 or more, never more than half the basket. Not sent to them: other positions and
+their reasons, the creator's original prompt, simulated price moves, trim proposals (replaced by a "trim awaits
+approval" flag), and symbols in the activity log (rewritten by kind).
+
+Where holdings could leak, and how each is handled:
+
+| Place | Handling |
+|---|---|
+| `/api/desk` JSON | Redacted per reader in `readDesk` |
+| `/i/[id]` page and RSC payload | Carries no index data (the client loads it from the API). Checked: no hidden symbols beyond the stock universe list |
+| Link previews (`generateMetadata`) | Built from the signed-out view: public description, fee, cap |
+| Explore cards and search | Teaser symbols and a count only; the server-rendered list is the signed-out view |
+| Activity log, trim proposals | Rewritten without symbols; proposal replaced by a flag |
+| Client JS bundle | Sample seeds moved to `src/lib/seeds.ts` (server only); the store starts empty. Their prompts plus the public engine would rebuild the baskets |
+| Creator's prompt | Hidden from non-buyers for the same reason. The composer has an optional public description; otherwise a summary from themes and rules is shown |
+| Landing copy | No longer lists Robots at Work's weights |
+| Order review | A buyer sees the fee, rules, stock count, cash and teaser, and is told the full list unlocks once the order fills. `/terms` sections 5 and 6 say this |
+
+Known limits:
+- **On-chain vault:** its token list and target weights are public on Base Sepolia, and the panel links to the
+  contract. Gating can't cover a vault; a creator who wants a secret basket shouldn't publish one.
+- **The chart can be inverted:** history is a deterministic walk per stock (`history.ts`), so the index series
+  could be regressed against the public per-stock series to estimate weights. Real price history makes this
+  noisier but not impossible (returns-based style analysis). Accepted: the brief keeps the chart public.
+- **Engine-built baskets are reproducible:** anyone can type a similar prompt into `/create`. Gating protects a
+  curated or hand-picked basket, not the engine's output.
+- **Legacy `?snapshot=` links** embed the full basket in the URL itself and still render. Nothing creates them
+  any more.
+- A buyer can share what they see.
+
+**On-chain fee gap.** `MandateVault.feeBps` is immutable, capped at 1% a year (`MAX_FEE_BPS = 100`) and streamed
+on assets held. The app's fee is per purchase, up to 5%, and editable. `vaultRules()` (`src/lib/chain.ts`) clamps
+to `VAULT_MAX_FEE_BPS = 100` at publication (tested), so a vault never claims more than its contract allows. Fee
+edits in Creator Studio don't reach an existing vault. Making it mutable would need a timelocked setter in the
+contract plus tests; not done.
 
 ## The competition
 
@@ -115,7 +175,8 @@ or data fetching. Things that already caught us out:
 2. Create: "Robotics with Boston Dynamics, no crypto, max 25% per company, keep 5% in cash".
 3. The basket: NVDA 25%, TSLA 25%, AMZN 18%, GOOGL 18%, INTC 9%, cash 5%, each with its reason.
 4. **Unavailable stock:** Boston Dynamics is flagged as privately held.
-5. Publish, open the index, buy $1,000 (the review shows the split per stock).
+5. Publish, open the index, buy $1,000 (the review shows the split per stock). Signed out, the same page shows
+   the paywall: the top two holdings, then "Buy to see the full basket".
 6. **Breached limit, automatic:** in the creator's market controls, move NVDA +60%. It reaches ~34.8% and is
    trimmed back to 25%; Activity says why.
 7. **Breached limit, needs approval:** switch auto-trim off, move again; "Approve this trim" appears.
@@ -139,6 +200,9 @@ src/
     legal-page.tsx, site-footer.tsx, nav.tsx, ui.tsx, chart.tsx
   lib/
     engine.ts               Pure rules: parse a prompt, build a basket, check and apply a trim (tested)
+    fees.ts                 Fee cap, parsing, notice period and fee-change rules (tested)
+    gate.ts                 Who sees a basket, and the redacted copy everyone else gets (tested)
+    seeds.ts                Sample indexes; server only
     desk-db.ts              SQLite schema and every server operation
     desk-sync.ts            Blob sync for SQLite on Vercel (tested with simulated write races)
     chain.ts                viem: wallet, vault reads, buy, redeem, trim, publish to the factory
@@ -156,7 +220,7 @@ contracts/                  See contracts/README.md
 | Buyable stocks | Only those with a price: 13 of the profiled stocks on 1 December 2026 |
 | Chart history | A repeatable random walk (`history.ts`) |
 | Demo accounts, balances, orders, creator fees | Simulated, stored server-side |
-| Creator fee in the demo | Charged per purchase. **The vault charges it on assets held** (streaming), as the product intends. Align the demo copy if that matters |
+| Creator fee in the demo | Charged per purchase, 0–5%, editable with notice. **The vault charges it on assets held** (streaming, max 1%/yr, fixed at deploy). Align the demo copy if that matters |
 | Vault | Real contracts on Base Sepolia, with mock stock tokens, a hand-set oracle and a mock venue |
 
 ## Facts about tokenized stocks on Base (for a mainnet vault later)
@@ -183,5 +247,7 @@ From https://docs.base.org/specifications/b20/tokenized-stocks-on-base, read 1 D
 - Rule parsing covers seven themes and seven exclusions.
 - Seeded creators and holder counts are invented.
 
+Gated and unlocked index pages at desktop and phone width: `screenshots/index-gated-*.png`,
+`screenshots/index-unlocked-*.png`; Creator Studio fee editor: `screenshots/creator-fee-desktop.png`.
 Screenshots of sign-in, sign-up, Portfolio (empty and with a holding), Terms and the landing at desktop and
 phone widths are in `screenshots/`.

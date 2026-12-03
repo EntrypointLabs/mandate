@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { DeskError, endSession, getAccount, placeOrder, publication, publishIndex, readDesk, SESSION_AGE, signIn, signInWithPrivy, simulateIndex, tradeOrder } from "@/lib/desk-db";
+import { DeskError, endSession, getAccount, indexSettings, placeOrder, publication, publishIndex, readDesk, SESSION_AGE, signIn, signInWithPrivy, simulateIndex, tradeOrder, updateIndexSettings } from "@/lib/desk-db";
 import { syncedRead, syncedWrite } from "@/lib/desk-sync";
 import { demoAccountsAllowed, privySettings, verifyPrivyToken } from "@/lib/privy-server";
 import { getStocks } from "@/lib/stocks";
@@ -22,6 +22,7 @@ const actionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("move"), indexId: indexes, symbol: z.string().max(15), factor: z.union([z.literal(1.15), z.literal(1.6), z.literal(0.8)]) }),
   z.object({ action: z.literal("reset"), indexId: indexes }),
   z.object({ action: z.literal("approve"), indexId: indexes }),
+  z.object({ action: z.literal("settings"), indexId: indexes, change: indexSettings }),
 ]);
 
 const json = (value: unknown, status = 200) => NextResponse.json(value, {
@@ -34,13 +35,15 @@ function sessionAccount(token?: string) {
 }
 
 async function sessionResponse(request: NextRequest, token: string) {
-  const response = json({ desk: await syncedRead(() => readDesk(sessionAccount(token))) });
+  const stocks = await getStocks();
+  const response = json({ desk: await syncedRead(() => readDesk(sessionAccount(token), stocks)) });
   response.cookies.set(SESSION, token, { httpOnly: true, sameSite: "lax", secure: request.nextUrl.protocol === "https:", path: "/", maxAge: SESSION_AGE });
   return response;
 }
 
 export async function GET(request: NextRequest) {
-  return json(await syncedRead(() => readDesk(sessionAccount(request.cookies.get(SESSION)?.value))));
+  const stocks = await getStocks();
+  return json(await syncedRead(() => readDesk(sessionAccount(request.cookies.get(SESSION)?.value), stocks)));
 }
 
 export async function POST(request: NextRequest) {
@@ -73,7 +76,8 @@ export async function POST(request: NextRequest) {
       return sessionResponse(request, token);
     }
     if (command.action === "logout") {
-      const desk = await syncedWrite(() => { endSession(oldToken); return readDesk(null); });
+      const stocks = await getStocks();
+      const desk = await syncedWrite(() => { endSession(oldToken); return readDesk(null, stocks); });
       const response = json({ desk });
       response.cookies.delete(SESSION);
       return response;
@@ -86,11 +90,11 @@ export async function POST(request: NextRequest) {
       switch (command.action) {
         case "publish": {
           const index = publishIndex(user, command.index, stocks);
-          return { desk: readDesk(user), index };
+          return { desk: readDesk(user, stocks), index };
         }
         case "trade": {
           const order = placeOrder(user, command.order, stocks);
-          return { desk: readDesk(user), order };
+          return { desk: readDesk(user, stocks), order };
         }
         case "move":
           simulateIndex(user, command.indexId, { kind: "move", symbol: command.symbol, factor: command.factor }, stocks);
@@ -99,8 +103,11 @@ export async function POST(request: NextRequest) {
         case "reset":
           simulateIndex(user, command.indexId, { kind: command.action }, stocks);
           break;
+        case "settings":
+          updateIndexSettings(user, command.indexId, command.change);
+          break;
       }
-      return { desk: readDesk(user) };
+      return { desk: readDesk(user, stocks) };
     });
     return json(result);
   } catch (error) {

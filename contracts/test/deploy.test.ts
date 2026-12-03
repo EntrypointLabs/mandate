@@ -3,7 +3,7 @@ import { keccak256, toHex, type Address } from "viem";
 import sample from "../deploy/robots-at-work.json";
 import universe from "../deploy/universe.json";
 import { deployAll } from "../scripts/deploy-core.mjs";
-import { seedIndexes } from "../../src/lib/index-model";
+import { seedIndexes } from "../../src/lib/seeds";
 import snapshot from "../../src/lib/stocks.snapshot.json";
 import { PROFILES } from "../../src/lib/universe";
 import { Chain, type Contract } from "./evm";
@@ -66,5 +66,14 @@ describe("publishing app indexes on-chain", () => {
       published++;
     }
     expect(published).toBeGreaterThan(1);
+  });
+
+  it("clamps the app's per-purchase fee (up to 5%) to the vault's 1% a year cap", async () => {
+    const { vaultRules, VAULT_MAX_FEE_BPS } = await import("../../src/lib/chain");
+    const [seed] = seedIndexes();
+    const stocks = Object.fromEntries(seed.positions.map((p, i) => [p.symbol, `0x${String(i + 1).padStart(40, "0")}` as Address]));
+    expect(VAULT_MAX_FEE_BPS).toBe(100);
+    expect(vaultRules({ ...seed, mandate: { ...seed.mandate, feeBps: 500 } }, stocks).rules.feeBps).toBe(100);
+    expect(vaultRules({ ...seed, mandate: { ...seed.mandate, feeBps: 37 } }, stocks).rules.feeBps).toBe(37);
   });
 });

@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { buildBasket, parsePrefs, type Basket, type Mandate } from "@/lib/engine";
 import { change, indexSeries } from "@/lib/history";
+import { feeLabel, feePercent, MAX_FEE_BPS, parseFeePercent } from "@/lib/fees";
 import { exactPct, pct, slug, usd } from "@/lib/format";
 import { shortName, useMarket } from "@/lib/market";
 import { LAUNCH_PRICE, useStore } from "@/lib/store";
@@ -12,7 +13,6 @@ import { PriceChart } from "./chart";
 import { PromptBox } from "./prompt-box";
 import { BUY_BUTTON, Chip, Delta, Pills, QUIET_BUTTON, StockIcon, Toggle, Tray, WeightBar, sliceColor } from "./ui";
 
-const FEES = [0, 25, 50, 100];
 const AUTO_LIMITS = [0.05, 0.1, 0.2];
 const HUE = 152;
 
@@ -41,7 +41,9 @@ export function Composer({ stocks, query, manual }: ComposerProps) {
   const [name, setName] = useState("");
   const [autoTrim, setAutoTrim] = useState(false);
   const [maxAutoTrade, setMaxAutoTrade] = useState(0.1);
-  const [feeBps, setFeeBps] = useState(50);
+  const [feeText, setFeeText] = useState("0.5");
+  const [publicBasket, setPublicBasket] = useState(false);
+  const [description, setDescription] = useState("");
   const [reviewing, setReviewing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -53,7 +55,9 @@ export function Composer({ stocks, query, manual }: ComposerProps) {
   const id = slug(name);
   const nameError = id && indexes.some((i) => i.id === `${account?.handle ?? ""}-${id}`) ? "That name is taken" : null;
   const empty = basket.holdings.length === 0;
-  const canReview = ready && !!account && !empty && !!id && !nameError;
+  const parsedFee = parseFeePercent(feeText);
+  const feeBps = parsedFee ?? 0;
+  const canReview = ready && !!account && !empty && !!id && !nameError && parsedFee !== null;
 
   const positions = basket.holdings.map((h) => ({
     symbol: h.symbol,
@@ -79,7 +83,7 @@ export function Composer({ stocks, query, manual }: ComposerProps) {
     try {
       const { index } = await transact({ action: "publish", index: {
         name: name.trim(), prompt: manual?.strategy ?? query ?? "", themes: prefs?.themes ?? [],
-        basket, mandate,
+        basket, mandate, publicBasket, ...(description.trim() ? { description: description.trim() } : {}),
       } });
       if (!index) throw new Error("Couldn’t confirm publication.");
       router.push(`/i/${index.id}`);
@@ -245,11 +249,20 @@ export function Composer({ stocks, query, manual }: ComposerProps) {
                 <ReviewRow k="Max per company" v={exactPct(cap)} />
                 <ReviewRow k="Cash reserve" v={cashFloor > 0 ? exactPct(cashFloor) : "None"} />
                 <ReviewRow k="Trims on its own" v={autoTrim ? `Yes, up to ${pct(maxAutoTrade, 0)} at a time` : "No, asks you first"} />
-                <ReviewRow k="Your fee" v={feeBps ? `${feeBps / 100}% per purchase` : "None"} />
+                <ReviewRow k="Your fee" v={feeLabel(feeBps)} />
+                <ReviewRow k="Who sees the basket" v={publicBasket ? "Everyone" : "Buyers only"} />
+                {description.trim() && <ReviewRow k="Public description" v={description.trim()} />}
               </dl>
               <p className="mt-4 text-[13px] leading-relaxed text-ink-3">
-                Publishing locks the holdings, weight cap, cash floor, trim permission and creator fee. Buyers see the fee before confirming. Demo fees are credited to your buying power.
+                Publishing locks the holdings, weight cap, cash floor and trim permission. You can change the fee later in
+                Creator Studio: cuts apply at once, rises after 7 days’ notice. Buyers see the fee before confirming. Demo fees are credited to your buying power.
               </p>
+              {!publicBasket && (
+                <p className="mt-2 text-[13px] leading-relaxed text-ink-3">
+                  Visitors see the name, description, rules, fee, performance, the number of stocks and the largest one or two. The full basket and your
+                  original prompt unlock for anyone who buys.
+                </p>
+              )}
               <button type="button" onClick={confirm} disabled={saving} className={`${BUY_BUTTON} mt-5`}>
                 {saving ? "Publishing…" : "Publish index"}
               </button>
@@ -286,10 +299,39 @@ export function Composer({ stocks, query, manual }: ComposerProps) {
                 )}
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-[14px] font-medium">Creator fee per purchase</span>
-                <Pills options={FEES.map((v) => ({ value: v, label: v ? `${v / 100}%` : "None" }))} value={feeBps} onChange={setFeeBps} />
+              <div>
+                <label className="flex items-center justify-between gap-3">
+                  <span className="text-[14px] font-medium">Creator fee per purchase</span>
+                  <span className="flex items-center rounded-xl border border-line px-3 focus-within:border-ink">
+                    <input inputMode="decimal" aria-label="Creator fee, percent" value={feeText} maxLength={5}
+                      onChange={(e) => setFeeText(e.target.value.replace(/[^\d.]/g, ""))}
+                      className="num w-14 py-2 text-right text-[15px] font-semibold outline-none" />
+                    <span className="pl-1 text-[15px] text-ink-2">%</span>
+                  </span>
+                </label>
+                <p className={`mt-1.5 text-[13px] ${parsedFee === null ? "text-down" : "text-ink-2"}`}>
+                  {parsedFee === null
+                    ? `Enter 0 to ${feePercent(MAX_FEE_BPS)}, up to two decimals.`
+                    : `0 to ${feePercent(MAX_FEE_BPS)}. ${feeBps ? `A $1,000 buy pays you ${usd(1000 * feeBps / 10_000)}.` : "Free to buy."}`}
+                </p>
               </div>
+
+              <div>
+                <div className="flex items-center justify-between gap-4">
+                  <span className="text-[14px] font-medium">Show the full basket to everyone</span>
+                  <Toggle on={publicBasket} onChange={setPublicBasket} label="Public basket" />
+                </div>
+                <p className="mt-2 text-[13px] text-ink-2">
+                  {publicBasket ? "Anyone can see every holding and weight." : "Off: only buyers see every holding. Visitors see the rules, performance and top holdings."}
+                </p>
+              </div>
+
+              <label className="block">
+                <span className="text-[13px] font-medium text-ink-2">Public description (optional)</span>
+                <textarea value={description} onChange={(e) => setDescription(e.target.value)} maxLength={200} rows={2}
+                  placeholder="What this index is for, without naming every stock"
+                  className="mt-1.5 w-full resize-none rounded-xl border border-line px-3.5 py-2.5 text-[14px] outline-none placeholder:text-ink-3 focus:border-ink" />
+              </label>
 
               <button type="button" onClick={() => setReviewing(true)} disabled={!canReview} className={BUY_BUTTON}>
                 Review rules
