@@ -10,7 +10,7 @@ Season, Programmable Stock Markets track, under the "Build-your-own stock indexe
 
 | Area | State |
 |---|---|
-| Web app, full flow | Working. Deployed on Vercel (project `mandate`, team `giftstacks-projects`) |
+| Web app, full flow | Working. On `main` and live at mandate-ecru.vercel.app (Vercel project `mandate`) |
 | Accounts, indexes, orders | Server-side SQLite (`src/lib/desk-db.ts`), not browser storage |
 | Shared storage on Vercel | Code done; needs a Blob store connected to the project (see "To do by hand") |
 | Sign-in | Demo password accounts today. Privy (email code, Google, Apple) is built, waiting for keys |
@@ -26,20 +26,18 @@ Season, Programmable Stock Markets track, under the "Build-your-own stock indexe
 
 These need an account or a key this repository can't hold.
 
-1. **Merge.** The work is on branch `agent/beautiful-shannon-l7nikr`, on top of PR #4
-   (`feat/auth-flow-red-theme`). Merge it into `main` (it includes PR #4's commit).
-2. **Connect a Blob store** (Vercel → Storage → Create → Blob, private, connect to `mandate` for Production
+1. **Connect a Blob store** (Vercel → Storage → Create → Blob, private, connect to `mandate` for Production
    and Preview). That adds `BLOB_READ_WRITE_TOKEN`; redeploy. Without it, Vercel keeps using a per-instance
    temporary database that can reset mid-demo.
-3. **Create the Privy app** at dashboard.privy.io. Enable email, Google and Apple. Add the production domain
+2. **Create the Privy app** at dashboard.privy.io. Enable email, Google and Apple. Add the production domain
    and preview domains as allowed origins. Then set on Vercel: `PRIVY_APP_ID` and
    `PRIVY_VERIFICATION_KEY` (the app's verification key, PEM; `\n` escapes are accepted). Redeploy and run
    the email-code, Google and Apple paths on the live site; they have never been run against a real app.
-4. **Deploy the contracts** with a Base Sepolia key that holds a little test ETH:
+3. **Deploy the contracts** with a Base Sepolia key that holds a little test ETH:
    `pnpm contracts:build && PRIVATE_KEY=0x… node contracts/scripts/deploy.mjs`. Commit the
    `contracts/deployments/84532.json` it writes; the index page's "On-chain vault" panel appears once that
    file has a factory. Run `node contracts/scripts/sync-prices.mjs` on a schedule to keep mock prices live.
-5. **Set a contact** for the legal pages: `NEXT_PUBLIC_MANDATE_CONTACT` (an email or URL). Until then they
+4. **Set a contact** for the legal pages: `NEXT_PUBLIC_MANDATE_CONTACT` (an email or URL). Until then they
    point people to the competition submission. Have someone read `/terms` and `/privacy`; they promise that
    demo data is deleted after judging.
 
