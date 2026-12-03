@@ -6,13 +6,15 @@ Mandate is a demo marketplace for stock indexes. Sign in, build a basket manuall
 
 Use Node.js 24 and pnpm. Run `pnpm install` and `pnpm dev --port 3411`. Open http://localhost:3411.
 
-## Run the illustrated landing preview
-
-After installing dependencies, run `pnpm dev --hostname 127.0.0.1 --port 3416` in one terminal. In another, run `node cash-app-preview/build.mjs` and then `node cash-app-preview/serve.mjs 3411`. Open http://localhost:3411. The build downloads the published reference renderer and combines it with Mandate’s copy and artwork. Product links point to the Mandate app on port 3416 by default.
+## Storage
 
 The Node server stores accounts, published baskets, orders, balances, and creator fees in SQLite at `.mandate-data/desk.sqlite`. Set `MANDATE_DEMO_DB` to an absolute path on a persistent volume to keep that state across server restarts. Serve the demo from one Node deployment with that volume. Share links use the deployment’s web address.
 
-Vercel deployments without a configured database use temporary SQLite storage. Demo accounts, published indexes, and orders may reset when the function instance changes.
+On Vercel, connect a private Blob store so `BLOB_READ_WRITE_TOKEN` is set: the SQLite file is then shared by every function instance through Vercel Blob. Without it, Vercel deployments use temporary SQLite storage that may reset when the function instance changes.
+
+## Tests and contracts
+
+Run `pnpm test` for the engine, storage and contract tests. The Base Sepolia vault lives in `contracts/`; see `contracts/README.md`. The project's state and next steps are in `HANDOFF.md`.
 
 ## Try both sides
 
@@ -25,4 +27,4 @@ Sample indexes are available while the community catalog is empty. Charts show i
 
 ## Privy sign-in
 
-Set `PRIVY_APP_ID` (or `NEXT_PUBLIC_PRIVY_APP_ID`) and the server-only `PRIVY_VERIFICATION_KEY` in your environment. Enable email, Google, and Apple in Privy and allow the app’s origin and account callback path. Mandate verifies the app-scoped Privy access token on the server before issuing its demo session. Without Privy settings, the form links to the local demo account flow. Existing password-based demo accounts are separate from Privy identities.
+Set `PRIVY_APP_ID` (or `NEXT_PUBLIC_PRIVY_APP_ID`) and the server-only `PRIVY_VERIFICATION_KEY` in your environment. Enable email, Google, and Apple in Privy and allow the app’s origin and account callback path. Mandate verifies the app-scoped Privy access token on the server before issuing its demo session. Without Privy settings, sign-in uses demo password accounts. Once Privy is set, those are hidden unless `MANDATE_ALLOW_DEMO_ACCOUNTS=1`. Existing password-based demo accounts are separate from Privy identities.
