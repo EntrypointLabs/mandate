@@ -175,10 +175,11 @@ From https://docs.base.org/specifications/b20/tokenized-stocks-on-base, read 1 D
 - The on-chain panel has been clicked through in a browser against the deployed contracts on a local chain
   with Base Sepolia's chain id (3 December 2026): connect, faucet, approve and buy, a 60% NVDA move flagged as
   over the cap, "Run the trim" (NVDA back to exactly 25.00%, proceeds to cash), and redeem in kind. Screenshots:
-  `screenshots/onchain-*.png`. On Base Sepolia itself (3 December 2026): the panel
-  reads the deployed vault (`screenshots/onchain-base-sepolia.png`), and a scripted faucet, approve, $100 buy and
-  half redeem in kind all succeeded from the deployer wallet, which still holds 0.5 share. The panel's buttons
-  have not been clicked with a real browser wallet there yet; do that once before the demo.
+  `screenshots/onchain-*.png`. On Base Sepolia itself (3 December 2026): the same
+  panel was clicked through in a browser against the deployed vault, with a test wallet injected into the page:
+  connect, approve and buy $2, then "Redeem all for the underlying tokens" (shares back to 0, no errors).
+  Screenshots: `screenshots/onchain-sepolia-*.png`. This ran on a local build of the `main` commit, not on the
+  Vercel URL, and not with MetaMask or another real wallet extension; try that once before the demo.
 - A vault with a creator fee keeps a few cents' worth of fee shares after everyone else redeems, so its share
   price becomes dust ÷ dust. The panel shows "—" then; deposits still price fairly.
 - Rule parsing covers seven themes and seven exclusions.
