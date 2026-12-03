@@ -61,6 +61,20 @@ const account = (db: Instance, email: string) => db.syncedRead(() => {
 });
 
 describe("Blob-synced database", () => {
+  it("switches on for a store connected by ID (OIDC) as well as by read-write token", async () => {
+    const token = process.env.BLOB_READ_WRITE_TOKEN;
+    delete process.env.BLOB_READ_WRITE_TOKEN;
+    process.env.BLOB_STORE_ID = "store_test";
+    try {
+      expect((await instance()).usesBlobDatabase()).toBe(true);
+      delete process.env.BLOB_STORE_ID;
+      expect((await instance()).usesBlobDatabase()).toBe(false);
+    } finally {
+      delete process.env.BLOB_STORE_ID;
+      process.env.BLOB_READ_WRITE_TOKEN = token;
+    }
+  });
+
   it("shares writes between instances and resolves a write race without losing either side", async () => {
     const a = await instance();
     const b = await instance();
