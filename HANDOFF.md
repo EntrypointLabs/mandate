@@ -37,9 +37,8 @@ These need an account or a key this repository can't hold.
    `pnpm contracts:build && PRIVATE_KEY=0x… node contracts/scripts/deploy.mjs`. Commit the
    `contracts/deployments/84532.json` it writes; the index page's "On-chain vault" panel appears once that
    file has a factory. Run `node contracts/scripts/sync-prices.mjs` on a schedule to keep mock prices live.
-4. **Set a contact** for the legal pages: `NEXT_PUBLIC_MANDATE_CONTACT` (an email or URL). Until then they
-   point people to the competition submission. Have someone read `/terms` and `/privacy`; they promise that
-   demo data is deleted after judging.
+4. **Read `/terms` and `/privacy`.** They promise that demo data is deleted after judging. Their contact,
+   `NEXT_PUBLIC_MANDATE_CONTACT`, is set on Vercel to the team address (3 December 2026).
 
 ## Decisions taken
 
