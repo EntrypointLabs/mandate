@@ -16,8 +16,8 @@ Season, Programmable Stock Markets track, under the "Build-your-own stock indexe
 | Sign-in | Privy, live. Email code and Google confirmed working; Apple parked, untested. Demo password accounts hidden |
 | Stock list and prices | Live from Coinbase's public API, cached about a minute, snapshot fallback |
 | Chart history | Simulated |
-| Vault contracts | Written and tested (`contracts/`). Target: Base Sepolia. Not deployed yet |
-| Wallet and on-chain buy/redeem/trim | Built into the index page; switches on once the contracts are deployed |
+| Vault contracts | Deployed to Base Sepolia (3 December 2026). Addresses in `contracts/deployments/84532.json`; factory `0xf929ed69e2e24daaf6f91f2583d3233613a8d09c`, sample vault (Robots at Work) `0x25168f51a12a57d2479B72ca7e40aF0Da9B29Dca` |
+| Wallet and on-chain buy/redeem/trim | On the index page ("On-chain vault" panel), reading and writing the deployed contracts |
 | Terms and Privacy | `/terms`, `/privacy`, linked from sign-up and the footer |
 | Landing | Our own code (`src/components/landing.tsx`, `src/app/landing.css`) |
 | Tests | 55, Vitest: engine, Blob sync, vault, deploy |
@@ -32,10 +32,10 @@ These need an account or a key this repository can't hold.
 2. **Privy: email code and Google work on the live site** (signed in by the owner, 3 December 2026; Portfolio
    loads and survives a refresh). **Apple sign-in is parked** by the owner's decision and has not been tested;
    before relying on it, check it is enabled in dashboard.privy.io and try it once.
-3. **Deploy the contracts** with a Base Sepolia key that holds a little test ETH:
-   `pnpm contracts:build && PRIVATE_KEY=0x… node contracts/scripts/deploy.mjs`. Commit the
-   `contracts/deployments/84532.json` it writes; the index page's "On-chain vault" panel appears once that
-   file has a factory. Run `node contracts/scripts/sync-prices.mjs` on a schedule to keep mock prices live.
+3. **Contracts: deployed.** To redeploy: `pnpm contracts:build && PRIVATE_KEY=0x… node contracts/scripts/deploy.mjs`
+   and commit the `contracts/deployments/84532.json` it writes. The deployer (`0x791c…5f9A`) owns the mock
+   oracle. **Still to do:** run `PRIVATE_KEY=0x… node contracts/scripts/sync-prices.mjs` on a schedule to keep
+   mock prices live; they currently hold the values set at deploy.
 4. **Read `/terms` and `/privacy`.** They promise that demo data is deleted after judging. Their contact,
    `NEXT_PUBLIC_MANDATE_CONTACT`, is set on Vercel to the team address (3 December 2026).
 
@@ -117,7 +117,7 @@ or data fetching. Things that already caught us out:
 6. **Breached limit, automatic:** in the creator's market controls, move NVDA +60%. It reaches ~34.8% and is
    trimmed back to 25%; Activity says why.
 7. **Breached limit, needs approval:** switch auto-trim off, move again; "Approve this trim" appears.
-8. On-chain (once deployed): the same index page's "On-chain vault" panel. Connect a wallet, get test
+8. On-chain: the same index page's "On-chain vault" panel. Connect a wallet, get test
    USDC, buy, then redeem for the underlying test stock tokens. The vault enforces the same cap.
 
 ## Code map
@@ -175,7 +175,8 @@ From https://docs.base.org/specifications/b20/tokenized-stocks-on-base, read 1 D
 - The on-chain panel has been clicked through in a browser against the deployed contracts on a local chain
   with Base Sepolia's chain id (3 December 2026): connect, faucet, approve and buy, a 60% NVDA move flagged as
   over the cap, "Run the trim" (NVDA back to exactly 25.00%, proceeds to cash), and redeem in kind. Screenshots:
-  `screenshots/onchain-*.png`. It has not yet run on Base Sepolia itself.
+  `screenshots/onchain-*.png`. The contracts are now on Base Sepolia, but the panel has not been clicked through
+  with a real wallet there yet; do that once before the demo.
 - A vault with a creator fee keeps a few cents' worth of fee shares after everyone else redeems, so its share
   price becomes dust ÷ dust. The panel shows "—" then; deposits still price fairly.
 - Rule parsing covers seven themes and seven exclusions.
