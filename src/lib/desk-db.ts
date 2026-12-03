@@ -14,9 +14,12 @@ type Row = Record<string, SQLOutputValue>;
 type UserRow = { id: string; email: string; handle: string; password: string; cents: number };
 let database: DatabaseSync | undefined;
 
-/** True when the database is synced to Vercel Blob, so every serverless instance shares one copy. */
+/**
+ * True when the database is synced to Vercel Blob, so every serverless instance shares one copy. A connected store
+ * sets BLOB_STORE_ID (signed in with the deployment's OIDC token) or, on older stores, BLOB_READ_WRITE_TOKEN.
+ */
 export function usesBlobDatabase() {
-  return Boolean(process.env.BLOB_READ_WRITE_TOKEN) && !process.env.MANDATE_DEMO_DB;
+  return Boolean(process.env.BLOB_READ_WRITE_TOKEN || process.env.BLOB_STORE_ID) && !process.env.MANDATE_DEMO_DB;
 }
 
 /** True on Vercel when state lives only in one function instance's temporary disk. */

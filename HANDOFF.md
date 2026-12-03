@@ -12,7 +12,7 @@ Season, Programmable Stock Markets track, under the "Build-your-own stock indexe
 |---|---|
 | Web app, full flow | Working. On `main` and live at mandate-ecru.vercel.app (Vercel project `mandate`) |
 | Accounts, indexes, orders | Server-side SQLite (`src/lib/desk-db.ts`), not browser storage |
-| Shared storage on Vercel | Code done; needs a Blob store connected to the project (see "To do by hand") |
+| Shared storage on Vercel | Blob store connected (3 December 2026); the SQLite file is synced through it |
 | Sign-in | Privy (email code, Google, Apple), keys set on Vercel and live since 3 December 2026. Demo password accounts hidden |
 | Stock list and prices | Live from Coinbase's public API, cached about a minute, snapshot fallback |
 | Chart history | Simulated |
@@ -20,15 +20,15 @@ Season, Programmable Stock Markets track, under the "Build-your-own stock indexe
 | Wallet and on-chain buy/redeem/trim | Built into the index page; switches on once the contracts are deployed |
 | Terms and Privacy | `/terms`, `/privacy`, linked from sign-up and the footer |
 | Landing | Our own code (`src/components/landing.tsx`, `src/app/landing.css`) |
-| Tests | 54, Vitest: engine, Blob sync, vault, deploy |
+| Tests | 55, Vitest: engine, Blob sync, vault, deploy |
 
 ## To do by hand
 
 These need an account or a key this repository can't hold.
 
-1. **Connect a Blob store** (Vercel → Storage → Create → Blob, private, connect to `mandate` for Production
-   and Preview). That adds `BLOB_READ_WRITE_TOKEN`; redeploy. Without it, Vercel keeps using a per-instance
-   temporary database that can reset mid-demo.
+1. **Blob store: done.** It is connected to `mandate` for Production and Preview. New stores set
+   `BLOB_STORE_ID` and sign in with the deployment's OIDC token; older ones set `BLOB_READ_WRITE_TOKEN`. Either
+   switches the app to the shared database.
 2. **Finish Privy.** The app exists and `PRIVY_APP_ID` and `PRIVY_VERIFICATION_KEY` are set on Vercel for
    all environments; production serves the Privy sign-up. In dashboard.privy.io, check that email, Google
    and Apple are enabled and that `mandate-ecru.vercel.app` and the preview domains are allowed origins.
@@ -92,7 +92,7 @@ volume instead (single Node host). Environment variables, all optional:
 
 | Variable | Effect |
 |---|---|
-| `BLOB_READ_WRITE_TOKEN` | Share the database through Vercel Blob |
+| `BLOB_STORE_ID` or `BLOB_READ_WRITE_TOKEN` | Share the database through Vercel Blob (set by connecting a store) |
 | `MANDATE_DEMO_DB` | Absolute SQLite path (persistent volume); disables Blob sync |
 | `PRIVY_APP_ID`, `PRIVY_VERIFICATION_KEY` | Privy sign-in |
 | `MANDATE_ALLOW_DEMO_ACCOUNTS=1` | Keep password accounts alongside Privy |
@@ -174,7 +174,6 @@ From https://docs.base.org/specifications/b20/tokenized-stocks-on-base, read 1 D
 ## Known gaps
 
 - The Privy paths are configured against the real app but no one has completed a sign-in through them yet.
-- The Blob sync has been tested against a simulated store, not yet the real service.
 - The on-chain panel has been clicked through in a browser against the deployed contracts on a local chain
   with Base Sepolia's chain id (3 December 2026): connect, faucet, approve and buy, a 60% NVDA move flagged as
   over the cap, "Run the trim" (NVDA back to exactly 25.00%, proceeds to cash), and redeem in kind. Screenshots:
