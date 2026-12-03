@@ -1,5 +1,6 @@
 "use client";
 
+import { OnchainPanel } from "./onchain-panel";
 import Link from "next/link";
 import { useState } from "react";
 import { applyProposal, checkMandate, valueOf } from "@/lib/engine";
@@ -314,6 +315,7 @@ export function IndexView({ id, shared, stocks }: { id: string; shared: Index | 
 
         <div id="trade" className="scroll-mt-4 space-y-4 lg:sticky lg:top-6">
           <TradeCard index={index} nav={nav} weights={weights} cashWeight={cashWeight} ready={ready && !!saved} />
+          <OnchainPanel index={index} mine={mine} />
           {mine && (
             <>
               <Link href="/creator" className="block text-center text-sm font-semibold underline underline-offset-4">View holders and creator earnings</Link>
