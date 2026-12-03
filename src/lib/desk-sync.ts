@@ -9,7 +9,7 @@ import { closeDatabase, databaseFile, usesBlobDatabase } from "./desk-db";
  * uploads the file only if the Blob still has the ETag this instance started from. If another instance wrote
  * first, the local copy is replaced with theirs and the write runs again on top of it.
  *
- * Without BLOB_READ_WRITE_TOKEN (local dev, or a single Node host with MANDATE_DEMO_DB) these are no-ops.
+ * Without a Blob store (no BLOB_STORE_ID or BLOB_READ_WRITE_TOKEN: local dev, or a single Node host with MANDATE_DEMO_DB) these are no-ops.
  */
 
 const PATHNAME = "mandate/desk.sqlite";
