@@ -6,10 +6,12 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test": "vitest run"
   },
   "dependencies": {
     "@privy-io/react-auth": "^3.52.2",
+    "@vercel/blob": "2.9.0",
     "jose": "^6.2.19",
     "next": "16.4.6",
     "react": "19.3.0",
@@ -25,7 +27,8 @@
     "eslint": "^9",
     "eslint-config-next": "16.4.6",
     "tailwindcss": "4.3.3",
-    "typescript": "^5"
+    "typescript": "^5",
+    "vitest": "3.2.4"
   },
   "packageManager": "pnpm@10.32.1"
 }

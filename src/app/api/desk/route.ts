@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { DeskError, endSession, getAccount, placeOrder, publication, publishIndex, readDesk, SESSION_AGE, signIn, signInWithPrivy, simulateIndex, tradeOrder } from "@/lib/desk-db";
-import { privySettings, verifyPrivyToken } from "@/lib/privy-server";
+import { syncedRead, syncedWrite } from "@/lib/desk-sync";
+import { demoAccountsAllowed, privySettings, verifyPrivyToken } from "@/lib/privy-server";
 import { getStocks } from "@/lib/stocks";
 
 const SESSION = "mandate_session";
@@ -29,17 +30,17 @@ const json = (value: unknown, status = 200) => NextResponse.json(value, {
 
 function sessionAccount(token?: string) {
   const user = getAccount(token);
-  return privySettings().requested && user?.password !== "privy" ? null : user;
+  return user?.password !== "privy" && !demoAccountsAllowed() ? null : user;
 }
 
-function sessionResponse(request: NextRequest, token: string) {
-  const response = json({ desk: readDesk(sessionAccount(token)) });
+async function sessionResponse(request: NextRequest, token: string) {
+  const response = json({ desk: await syncedRead(() => readDesk(sessionAccount(token))) });
   response.cookies.set(SESSION, token, { httpOnly: true, sameSite: "lax", secure: request.nextUrl.protocol === "https:", path: "/", maxAge: SESSION_AGE });
   return response;
 }
 
 export async function GET(request: NextRequest) {
-  return json(readDesk(sessionAccount(request.cookies.get(SESSION)?.value)));
+  return json(await syncedRead(() => readDesk(sessionAccount(request.cookies.get(SESSION)?.value))));
 }
 
 export async function POST(request: NextRequest) {
@@ -63,42 +64,45 @@ export async function POST(request: NextRequest) {
       if (!settings.configured) return json({ error: "Privy sign-in is unavailable on this deployment." }, 503);
       const subject = await verifyPrivyToken(command.token, settings).catch(() => null);
       if (!subject) return json({ error: "Your sign-in could not be verified. Try signing in again." }, 401);
-      return sessionResponse(request, signInWithPrivy(settings.appId, subject, oldToken));
+      return sessionResponse(request, await syncedWrite(() => signInWithPrivy(settings.appId, subject, oldToken)));
     }
     if (command.action === "login" || command.action === "register") {
-      if (settings.requested) return json({ error: "Continue with Privy to sign in." }, 403);
-      const token = signIn({ email: command.email, password: command.password,
-        handle: command.action === "register" ? command.handle : undefined }, oldToken);
+      if (!demoAccountsAllowed()) return json({ error: "Continue with Privy to sign in." }, 403);
+      const token = await syncedWrite(() => signIn({ email: command.email, password: command.password,
+        handle: command.action === "register" ? command.handle : undefined }, oldToken));
       return sessionResponse(request, token);
     }
     if (command.action === "logout") {
-      endSession(oldToken);
-      const response = json({ desk: readDesk(null) });
+      const desk = await syncedWrite(() => { endSession(oldToken); return readDesk(null); });
+      const response = json({ desk });
       response.cookies.delete(SESSION);
       return response;
     }
 
-    const user = sessionAccount(oldToken);
-    if (!user) return json({ error: "Sign in to continue." }, 401);
     const stocks = await getStocks();
-    switch (command.action) {
-      case "publish": {
-        const index = publishIndex(user, command.index, stocks);
-        return json({ desk: readDesk(user), index });
+    const result = await syncedWrite(() => {
+      const user = sessionAccount(oldToken);
+      if (!user) throw new DeskError("Sign in to continue.", 401);
+      switch (command.action) {
+        case "publish": {
+          const index = publishIndex(user, command.index, stocks);
+          return { desk: readDesk(user), index };
+        }
+        case "trade": {
+          const order = placeOrder(user, command.order, stocks);
+          return { desk: readDesk(user), order };
+        }
+        case "move":
+          simulateIndex(user, command.indexId, { kind: "move", symbol: command.symbol, factor: command.factor }, stocks);
+          break;
+        case "approve":
+        case "reset":
+          simulateIndex(user, command.indexId, { kind: command.action }, stocks);
+          break;
       }
-      case "trade": {
-        const order = placeOrder(user, command.order, stocks);
-        return json({ desk: readDesk(user), order });
-      }
-      case "move":
-        simulateIndex(user, command.indexId, { kind: "move", symbol: command.symbol, factor: command.factor }, stocks);
-        break;
-      case "approve":
-      case "reset":
-        simulateIndex(user, command.indexId, { kind: command.action }, stocks);
-        break;
-    }
-    return json({ desk: readDesk(user) });
+      return { desk: readDesk(user) };
+    });
+    return json(result);
   } catch (error) {
     if (error instanceof DeskError) return json({ error: error.message }, error.status);
     if (error instanceof SyntaxError) return json({ error: "Invalid request." }, 400);

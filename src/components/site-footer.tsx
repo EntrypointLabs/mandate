@@ -16,6 +16,10 @@ const sections = [
     { href: "/account?mode=register", label: "Create account" },
     { href: "/account", label: "Sign in" },
   ] },
+  { title: "Legal", links: [
+    { href: "/terms", label: "Terms" },
+    { href: "/privacy", label: "Privacy" },
+  ] },
 ];
 
 const disclosure = "Mandate is a demo. Orders, balances, creator fees, and performance history are simulated. Stock quotes use Coinbase data or the bundled snapshot.";
@@ -25,7 +29,9 @@ export function SiteFooter() {
   if (path === "/account") return null;
   if (path !== "/") return (
     <footer className="mx-auto w-full max-w-[1180px] px-5 pb-10 text-[13px] leading-relaxed text-ink-3 sm:px-8">
-      {disclosure}
+      {disclosure}{" "}
+      <Link href="/terms" className="underline underline-offset-4">Terms</Link> ·{" "}
+      <Link href="/privacy" className="underline underline-offset-4">Privacy</Link>
     </footer>
   );
 

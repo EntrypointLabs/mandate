@@ -14,21 +14,40 @@ type Row = Record<string, SQLOutputValue>;
 type UserRow = { id: string; email: string; handle: string; password: string; cents: number };
 let database: DatabaseSync | undefined;
 
+/** True when the database is synced to Vercel Blob, so every serverless instance shares one copy. */
+export function usesBlobDatabase() {
+  return Boolean(process.env.BLOB_READ_WRITE_TOKEN) && !process.env.MANDATE_DEMO_DB;
+}
+
+/** True on Vercel when state lives only in one function instance's temporary disk. */
 export function usesTemporaryDatabase() {
   const environment = process.env.VERCEL_ENV;
-  return (environment === "preview" || environment === "production") && !process.env.MANDATE_DEMO_DB;
+  return (environment === "preview" || environment === "production") && !process.env.MANDATE_DEMO_DB && !usesBlobDatabase();
+}
+
+const DATABASE_FILE = process.env.MANDATE_DEMO_DB ?? (process.env.VERCEL_ENV
+  ? resolve(tmpdir(), "mandate-desk.sqlite")
+  : resolve(".mandate-data", "desk.sqlite"));
+
+export function databaseFile() {
+  return DATABASE_FILE;
+}
+
+/** Closes the open connection so the next query reopens the file, e.g. after it was replaced. */
+export function closeDatabase() {
+  database?.close();
+  database = undefined;
 }
 
 function db() {
   if (database) return database;
-  const file = process.env.MANDATE_DEMO_DB ?? (usesTemporaryDatabase()
-    ? resolve(tmpdir(), "mandate-desk.sqlite")
-    : resolve(".mandate-data", "desk.sqlite"));
+  const file = databaseFile();
   if (file !== ":memory:") mkdirSync(dirname(file), { recursive: true });
   const connection = new DatabaseSync(file);
+  // A Blob-synced database is uploaded as one file, so keep all committed state in the main file.
   connection.exec(`
     PRAGMA busy_timeout = 5000;
-    PRAGMA journal_mode = WAL;
+    PRAGMA journal_mode = ${usesBlobDatabase() ? "DELETE" : "WAL"};
     CREATE TABLE IF NOT EXISTS accounts (
       id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, handle TEXT NOT NULL UNIQUE COLLATE NOCASE,
       password TEXT NOT NULL, cents INTEGER NOT NULL CHECK(cents >= 0)

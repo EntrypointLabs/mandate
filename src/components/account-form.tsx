@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { useStore } from "@/lib/store";
-import { AuthError, AuthField, AuthShell, SignedIn, exitFor } from "./auth-shell";
+import { AuthError, AuthField, AuthLegal, AuthShell, SignedIn, exitFor } from "./auth-shell";
 
 export function SignInLink({ next, register, children = "Sign in to continue", className = "" }: {
   next: string; register?: boolean; children?: React.ReactNode; className?: string;
@@ -72,6 +72,7 @@ export function AccountForm({ next, startRegister }: { next: string; startRegist
           <button type="button" className="auth-secondary auth-switch" onClick={() => { setError(""); setMode(register ? "login" : "register"); }}>
             {register ? "Already have an account? Log in" : "No account? Create one"}
           </button>
+          {register && <AuthLegal />}
           <p className="auth-footnote">This is a demo. Balances and orders are simulated.</p>
         </>
       )}

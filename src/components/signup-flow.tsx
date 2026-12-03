@@ -5,13 +5,13 @@ import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { useStore } from "@/lib/store";
 import { AccountForm } from "./account-form";
-import { AuthError, AuthField, AuthShell, SignedIn, exitFor } from "./auth-shell";
+import { AuthError, AuthField, AuthLegal, AuthShell, SignedIn, exitFor } from "./auth-shell";
 
 const PrivySignup = dynamic(() => import("./signup-privy").then((module) => module.PrivySignup), {
   loading: () => <section className="auth-surface"><p className="auth-loading" role="status">Loading secure sign-in…</p></section>,
 });
 
-export type SignupProps = { next: string; startRegister: boolean };
+export type SignupProps = { next: string; startRegister: boolean; onUseDemo?: () => void };
 export type AuthAdapter = {
   ready: boolean;
   finishing: boolean;
@@ -24,7 +24,8 @@ export type AuthAdapter = {
 };
 
 export function Signup({ appId, allowDemo, ...props }: SignupProps & { appId: string; allowDemo: boolean }) {
-  if (appId) return <PrivySignup {...props} appId={appId} />;
+  const [demo, setDemo] = useState(false);
+  if (appId && !demo) return <PrivySignup {...props} appId={appId} onUseDemo={allowDemo ? () => setDemo(true) : undefined} />;
   if (allowDemo) return <AccountForm {...props} />;
   return <Unavailable next={props.next} />;
 }
@@ -39,7 +40,7 @@ function Unavailable({ next }: { next: string }) {
   );
 }
 
-export function SignupFlow({ next, startRegister, auth }: SignupProps & { auth: AuthAdapter }) {
+export function SignupFlow({ next, startRegister, onUseDemo, auth }: SignupProps & { auth: AuthAdapter }) {
   const router = useRouter();
   const account = useStore((state) => state.account);
   const deskReady = useStore((state) => state.ready);
@@ -165,6 +166,8 @@ export function SignupFlow({ next, startRegister, auth }: SignupProps & { auth: 
             onClick={() => { setError(""); setMode(register ? "login" : "register"); }}>
             {register ? "Already have an account? Log in" : "No account? Create one"}
           </button>
+          <AuthLegal />
+          {onUseDemo && <button type="button" className="auth-secondary" disabled={busy} onClick={onUseDemo}>Use a demo account instead</button>}
           <p className="auth-footnote">Secured by Privy</p>
         </>
       )}

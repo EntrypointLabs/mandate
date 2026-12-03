@@ -73,3 +73,12 @@ export function SignedIn({ handle, email, next, busy, onSignOut }: {
     </>
   );
 }
+
+/** Consent line shown wherever an account can be created. */
+export function AuthLegal() {
+  return (
+    <p className="auth-legal">
+      By continuing you agree to the <Link href="/terms">Terms</Link> and acknowledge the <Link href="/privacy">Privacy notice</Link>.
+    </p>
+  );
+}
