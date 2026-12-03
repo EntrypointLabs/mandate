@@ -1,5 +1,6 @@
 "use client";
 
+import { OnchainPanel } from "./onchain-panel";
 import Link from "next/link";
 import { useState } from "react";
 import { applyProposal, checkMandate, valueOf } from "@/lib/engine";
@@ -107,7 +108,7 @@ export function IndexView({ id, shared, stocks }: { id: string; shared: Index | 
       <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-8 lg:grid-cols-[minmax(0,1fr)_360px]">
         <div className="space-y-10">
           {proposal && projected && (
-            <section className="rounded-[22px] border border-down/15 bg-note p-5" aria-label="Rebalance approval">
+            <section className="rounded-2xl border border-down/15 bg-note p-5" aria-label="Rebalance approval">
               <p className="text-xs font-semibold uppercase tracking-wide text-down">Awaiting approval</p>
               <h2 className="mt-1 text-lg font-semibold">
                 {proposal.breaches.map((b) => `${b.symbol} at ${pct(b.weight)}`).join(", ")} · {exactPct(m.maxWeight)} cap
@@ -249,7 +250,7 @@ export function IndexView({ id, shared, stocks }: { id: string; shared: Index | 
                         <div className={`num flex items-center justify-end gap-2 text-[17px] font-semibold ${over ? "text-down" : ""}`}>
                           <span
                             className="h-2.5 w-2.5 rounded-full"
-                            style={{ background: over ? "#ff5000" : sliceColor(index.hue, i, index.positions.length) }}
+                            style={{ background: over ? "#d1373d" : sliceColor(index.hue, i, index.positions.length) }}
                           />
                           {exactPct(weights[i])}
                         </div>
@@ -281,7 +282,7 @@ export function IndexView({ id, shared, stocks }: { id: string; shared: Index | 
               <li className="py-3">Creator fee: {fee}.{!index.snapshotPrices && " Any purchase fee is shown in the order review and credited to the creator."}</li>
             </ul>
             {index.flags.some((f) => f.kind !== "excluded") && (
-              <div className="mt-4 rounded-[22px] bg-note p-5">
+              <div className="mt-4 rounded-2xl bg-note p-5">
                 <h3 className="text-[13px] font-semibold text-down">Asked for, but not possible</h3>
                 <ul className="mt-3 space-y-3">
                   {index.flags
@@ -314,6 +315,7 @@ export function IndexView({ id, shared, stocks }: { id: string; shared: Index | 
 
         <div id="trade" className="scroll-mt-4 space-y-4 lg:sticky lg:top-6">
           <TradeCard index={index} nav={nav} weights={weights} cashWeight={cashWeight} ready={ready && !!saved} />
+          <OnchainPanel index={index} mine={mine} />
           {mine && (
             <>
               <Link href="/creator" className="block text-center text-sm font-semibold underline underline-offset-4">View holders and creator earnings</Link>
@@ -326,7 +328,7 @@ export function IndexView({ id, shared, stocks }: { id: string; shared: Index | 
 
       <a
         href="#trade"
-        className="fixed inset-x-5 bottom-4 z-10 grid h-12 place-items-center rounded-full bg-up-line text-[15px] font-semibold text-ink shadow-[0_6px_20px_rgb(0_0_0/0.18)] lg:hidden"
+        className="fixed inset-x-5 bottom-4 z-10 grid h-12 place-items-center rounded-full bg-brand text-[15px] font-semibold text-white shadow-[0_6px_20px_rgb(0_0_0/0.18)] lg:hidden"
       >
         Trade {index.name}
       </a>
@@ -515,7 +517,7 @@ function MarketCard({ index, working, simulate }: {
   const [symbol, setSymbol] = useState(index.positions[0]?.symbol ?? "");
 
   return (
-    <div className="rounded-[22px] border border-dashed border-ink/20 p-4">
+    <div className="rounded-2xl border border-dashed border-ink/20 p-4">
       <div className="flex items-center justify-between text-[13px] font-medium text-ink-3">
         <span>Demo control: move a stock price</span>
         {moved && (

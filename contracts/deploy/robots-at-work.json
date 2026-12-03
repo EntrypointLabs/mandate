@@ -1,0 +1,13 @@
+{
+  "id": "robots-at-work",
+  "name": "Robots at Work",
+  "symbol": "ROBOT",
+  "holdings": [
+    { "symbol": "NVDA", "targetBps": 2500 },
+    { "symbol": "TSLA", "targetBps": 2500 },
+    { "symbol": "AMZN", "targetBps": 1800 },
+    { "symbol": "GOOGL", "targetBps": 1800 },
+    { "symbol": "INTC", "targetBps": 900 }
+  ],
+  "rules": { "maxWeightBps": 2500, "toleranceBps": 100, "cashFloorBps": 500, "maxAutoTradeBps": 1000, "feeBps": 50, "autoTrim": true }
+}

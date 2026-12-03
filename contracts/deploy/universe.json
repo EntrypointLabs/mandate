@@ -1,0 +1,54 @@
+[
+ {
+  "symbol": "AAPL",
+  "price": 350.84
+ },
+ {
+  "symbol": "AMZN",
+  "price": 257.26
+ },
+ {
+  "symbol": "ANT",
+  "price": 110.57
+ },
+ {
+  "symbol": "CRCL",
+  "price": 50.37
+ },
+ {
+  "symbol": "GOOGL",
+  "price": 298.56
+ },
+ {
+  "symbol": "INTC",
+  "price": 61.36
+ },
+ {
+  "symbol": "META",
+  "price": 648.75
+ },
+ {
+  "symbol": "MSFT",
+  "price": 478.65
+ },
+ {
+  "symbol": "MSTR",
+  "price": 86.52
+ },
+ {
+  "symbol": "NVDA",
+  "price": 158.67
+ },
+ {
+  "symbol": "SNDK",
+  "price": 716.51
+ },
+ {
+  "symbol": "SPCX",
+  "price": 139.87
+ },
+ {
+  "symbol": "TSLA",
+  "price": 421.58
+ }
+]

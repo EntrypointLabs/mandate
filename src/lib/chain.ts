@@ -1,0 +1,182 @@
+"use client";
+
+import {
+  createPublicClient, createWalletClient, custom, formatUnits, http, keccak256, parseUnits, toHex,
+  type Address, type EIP1193Provider, type WalletClient,
+} from "viem";
+import { baseSepolia } from "viem/chains";
+import { mandateFactoryAbi, mandateVaultAbi, mockUSDCAbi } from "../../contracts/abi";
+import deployment from "../../contracts/deployments/84532.json";
+import type { Index } from "./index-model";
+
+/*
+ * Mandate's on-chain path, on Base Sepolia. Addresses come from contracts/deployments/84532.json, which
+ * contracts/scripts/deploy.mjs writes. Until that file has a factory, every function here reports "not deployed"
+ * and the app keeps using the simulated ledger.
+ */
+
+type Deployment = { factory: Address | null; usdc: Address | null; stocks: Record<string, Address> };
+const config = deployment as unknown as Deployment;
+
+export const chain = baseSepolia;
+export const onchainReady = Boolean(config.factory && config.usdc);
+export const explorer = (address: string) => `${chain.blockExplorers.default.url}/address/${address}`;
+
+const publicClient = createPublicClient({
+  chain, transport: http(process.env.NEXT_PUBLIC_BASE_SEPOLIA_RPC_URL || undefined),
+});
+
+declare global {
+  interface Window { ethereum?: EIP1193Provider }
+}
+
+export class ChainError extends Error {}
+
+export function hasWallet() {
+  return typeof window !== "undefined" && Boolean(window.ethereum);
+}
+
+/** Asks the browser wallet for an account and switches it to Base Sepolia. */
+export async function connectWallet(): Promise<{ wallet: WalletClient; address: Address }> {
+  if (!window.ethereum) throw new ChainError("Install a browser wallet such as Coinbase Wallet or MetaMask.");
+  const wallet = createWalletClient({ chain, transport: custom(window.ethereum) });
+  const [address] = await wallet.requestAddresses();
+  if (!address) throw new ChainError("No wallet account was shared.");
+  try {
+    await wallet.switchChain({ id: chain.id });
+  } catch {
+    await wallet.addChain({ chain });
+    await wallet.switchChain({ id: chain.id });
+  }
+  return { wallet: createWalletClient({ account: address, chain, transport: custom(window.ethereum) }), address };
+}
+
+export async function vaultFor(indexId: string): Promise<Address | null> {
+  if (!onchainReady) return null;
+  const vault = await publicClient.readContract({
+    address: config.factory!, abi: mandateFactoryAbi, functionName: "vaultOf", args: [keccak256(toHex(indexId))],
+  });
+  return /^0x0{40}$/i.test(vault) ? null : vault;
+}
+
+export type VaultState = {
+  address: Address;
+  creator: Address;
+  sharePrice: number;
+  nav: number;
+  supply: number;
+  shares: number;
+  usdc: number;
+  allowance: bigint;
+  trim: { needed: boolean; allowed: boolean; turnover: number };
+};
+
+const usd18 = (value: bigint) => Number(formatUnits(value, 18));
+
+export async function readVault(address: Address, account?: Address): Promise<VaultState> {
+  const vault = { address, abi: mandateVaultAbi } as const;
+  const usdc = { address: config.usdc!, abi: mockUSDCAbi } as const;
+  const [creator, sharePrice, [nav], supply, [, turnover, needed, allowed]] = await Promise.all([
+    publicClient.readContract({ ...vault, functionName: "creator" }),
+    publicClient.readContract({ ...vault, functionName: "sharePrice" }),
+    publicClient.readContract({ ...vault, functionName: "nav" }),
+    publicClient.readContract({ ...vault, functionName: "totalSupply" }),
+    publicClient.readContract({ ...vault, functionName: "proposal" }),
+  ]);
+  const [shares, cash, allowance] = account ? await Promise.all([
+    publicClient.readContract({ ...vault, functionName: "balanceOf", args: [account] }),
+    publicClient.readContract({ ...usdc, functionName: "balanceOf", args: [account] }),
+    publicClient.readContract({ ...usdc, functionName: "allowance", args: [account, address] }),
+  ]) : [BigInt(0), BigInt(0), BigInt(0)];
+  return {
+    address, creator, sharePrice: usd18(sharePrice), nav: usd18(nav), supply: usd18(supply), shares: usd18(shares),
+    usdc: Number(formatUnits(cash, 6)), allowance, trim: { needed, allowed, turnover: Number(turnover) / 10_000 },
+  };
+}
+
+async function confirm(hash: `0x${string}`) {
+  const receipt = await publicClient.waitForTransactionReceipt({ hash });
+  if (receipt.status !== "success") throw new ChainError("The transaction reverted.");
+}
+
+/** Mints test USDC to the connected wallet (testnet faucet). */
+export async function faucet(wallet: WalletClient, amount = 1_000) {
+  await confirm(await wallet.writeContract({
+    account: wallet.account!, chain, address: config.usdc!, abi: mockUSDCAbi, functionName: "faucet", args: [parseUnits(String(amount), 6)],
+  }));
+}
+
+/** Buys `amount` USDC of the index: approves if needed, then deposits with a 1% minimum-shares guard. */
+export async function buy(wallet: WalletClient, state: VaultState, amount: number) {
+  const value = parseUnits(amount.toFixed(6), 6);
+  if (state.allowance < value) {
+    await confirm(await wallet.writeContract({
+      account: wallet.account!, chain, address: config.usdc!, abi: mockUSDCAbi, functionName: "approve", args: [state.address, value],
+    }));
+  }
+  const expected = amount / state.sharePrice;
+  const minShares = parseUnits((expected * 0.99).toFixed(18), 18);
+  await confirm(await wallet.writeContract({
+    account: wallet.account!, chain, address: state.address, abi: mandateVaultAbi, functionName: "deposit", args: [value, minShares],
+  }));
+}
+
+/** Redeems shares in kind: the wallet receives its slice of every stock token and of the cash. */
+export async function redeem(wallet: WalletClient, state: VaultState, shares: number) {
+  const owned = await publicClient.readContract({ address: state.address, abi: mandateVaultAbi, functionName: "balanceOf", args: [wallet.account!.address] });
+  const amount = shares >= state.shares ? owned : parseUnits(shares.toFixed(18), 18);
+  await confirm(await wallet.writeContract({
+    account: wallet.account!, chain, address: state.address, abi: mandateVaultAbi, functionName: "redeem", args: [amount],
+  }));
+}
+
+export async function rebalance(wallet: WalletClient, state: VaultState) {
+  await confirm(await wallet.writeContract({
+    account: wallet.account!, chain, address: state.address, abi: mandateVaultAbi, functionName: "rebalance",
+  }));
+}
+
+/** Stocks in this index that have no test token, so it can't be published on-chain. */
+export function missingTokens(index: Index) {
+  return index.positions.map((p) => p.symbol).filter((symbol) => !config.stocks[symbol]);
+}
+
+/** The index's locked rules in the vault's units: weights and limits in basis points. */
+export function vaultRules(index: Index, stocks: Record<string, Address> = config.stocks) {
+  const bps = (x: number) => Math.round(x * 10_000);
+  const m = index.mandate;
+  const maxWeightBps = bps(m.maxWeight);
+  return {
+    tokens: index.positions.map((p) => stocks[p.symbol]),
+    // Round targets down so they never exceed the cap or sum past 100%.
+    targetBps: index.positions.map((p) => Math.min(maxWeightBps, Math.floor(p.target * 10_000 + 1e-6))),
+    rules: {
+      maxWeightBps, toleranceBps: bps(m.tolerance), cashFloorBps: bps(m.cashFloor),
+      maxAutoTradeBps: m.autoTrim ? Math.max(1, bps(m.maxAutoTrade)) : bps(m.maxAutoTrade),
+      feeBps: Math.min(100, m.feeBps), autoTrim: m.autoTrim,
+    },
+  };
+}
+
+/** Deploys a vault for this index through the factory. The connected wallet becomes its creator. */
+export async function publishOnchain(wallet: WalletClient, index: Index) {
+  const missing = missingTokens(index);
+  if (missing.length) throw new ChainError(`No test token yet for ${missing.join(", ")}.`);
+  const { tokens, targetBps, rules } = vaultRules(index);
+  const symbol = index.name.replace(/[^A-Za-z]/g, "").slice(0, 6).toUpperCase() || "MDX";
+  await confirm(await wallet.writeContract({
+    account: wallet.account!, chain, address: config.factory!, abi: mandateFactoryAbi, functionName: "create",
+    args: [index.id, `Mandate: ${index.name}`, symbol, tokens, targetBps, rules],
+  }));
+}
+
+export function describeError(error: unknown) {
+  if (error instanceof ChainError) return error.message;
+  const message = error instanceof Error ? error.message : String(error);
+  if (/user rejected|denied/i.test(message)) return "You cancelled the request in your wallet.";
+  if (/NeedsCreatorApproval/.test(message)) return "This trim needs the creator’s approval.";
+  if (/NothingToTrim/.test(message)) return "Every holding is within its cap. Nothing to trim.";
+  if (/TooFewShares|slippage/i.test(message)) return "The price moved. Try again.";
+  if (/insufficient funds/i.test(message)) return "Your wallet needs a little Base Sepolia ETH for gas.";
+  return "The transaction didn’t go through. Try again.";
+}

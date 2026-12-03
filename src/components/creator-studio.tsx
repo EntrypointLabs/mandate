@@ -29,7 +29,7 @@ export function CreatorStudio({ stocks }: { stocks: Stock[] }) {
         <SignInLink next="/creator" className="inline-flex rounded-full bg-ink px-4 py-2.5 text-sm font-semibold text-white">Sign in to view your studio</SignInLink>
       ) : (
         <>
-          <dl className="grid grid-cols-3 gap-2 rounded-[22px] border border-line p-4 sm:gap-6 sm:p-6">
+          <dl className="grid grid-cols-3 gap-2 rounded-2xl border border-line p-4 sm:gap-6 sm:p-6">
             <Metric label="Fees earned" value={usd(earnings)} />
             <Metric label="Other buyers’ orders" value={String(purchases)} />
             <Metric label="Buy volume" value={usd(volume)} />

@@ -44,51 +44,51 @@ export function Nav() {
 
   return (
     <header className="mx-auto flex w-full max-w-[1180px] flex-wrap items-center justify-between px-5 py-4 sm:px-8">
-      <div className="flex items-center gap-5">
-        <Link href="/" className="flex items-center gap-2 text-[20px] font-semibold tracking-[-0.02em]">
+      <div className="flex items-center gap-4">
+        <Link href="/" className="flex items-center gap-2 text-[20px] font-bold tracking-[-0.03em]">
           <Mark />
           Mandate
         </Link>
-        <nav className="hidden items-center gap-5 text-[15px] font-medium md:flex">
+        <nav aria-label="Main navigation" className="hidden items-center gap-1 text-[14px] font-medium md:flex">
           {LINKS.map((l) => (
             <Link
               key={l.href}
               href={l.href}
               aria-current={path === l.href ? "page" : undefined}
-              className={path === l.href ? "text-ink" : "text-ink-3 transition-colors hover:text-ink"}
+              className={`rounded-full px-3 py-1.5 transition-colors ${path === l.href ? "bg-tray text-ink" : "text-ink-2 hover:text-ink"}`}
             >
               {l.label}
             </Link>
           ))}
         </nav>
       </div>
-      <div className="flex items-center gap-2 sm:gap-4">
-        <Link href={account ? "/portfolio" : "/account"} className="max-w-24 truncate rounded-full px-2 py-2 text-[13px] font-semibold hover:bg-tray sm:max-w-40">
-          {account ? `@${account.handle}` : "Sign in"}
+      <div className="flex items-center gap-1 sm:gap-2">
+        <Link href={account ? "/portfolio" : "/account"} className="max-w-[92px] truncate rounded-full px-3 py-2 text-[13px] font-semibold hover:bg-tray sm:max-w-40">
+          {account ? `@${account.handle}` : "Log in"}
         </Link>
         <Link
           href="/create"
-          className="rounded-full bg-ink px-4 py-2 text-[13px] font-semibold text-white transition-transform active:scale-[0.97]"
+          className="whitespace-nowrap rounded-full bg-ink px-4 py-2 text-[13px] font-semibold text-white transition-transform active:scale-[0.97]"
         >
-          Create index
+          Create<span className="hidden sm:inline"> index</span>
         </Link>
       </div>
-      <nav aria-label="Main navigation" className="mt-3 flex w-full gap-4 border-t border-line pt-3 text-sm md:hidden">
+      <nav aria-label="Sections" className="-mx-1 mt-3 flex w-[calc(100%+8px)] gap-0.5 overflow-x-auto text-sm md:hidden">
         {LINKS.map((item) => <Link key={item.href} href={item.href}
           aria-current={path === item.href ? "page" : undefined}
-          className={path === item.href ? "font-semibold text-ink" : "text-ink-3"}>{item.label}</Link>)}
+          className={`whitespace-nowrap rounded-full px-2.5 py-1.5 font-medium ${path === item.href ? "bg-tray text-ink" : "text-ink-2"}`}>{item.label}</Link>)}
       </nav>
     </header>
   );
 }
 
-function Mark() {
+export function Mark() {
   return (
     <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden>
       <circle cx="5.2" cy="5.2" r="4.2" fill="currentColor" />
       <circle cx="14.8" cy="5.2" r="4.2" fill="currentColor" />
       <circle cx="5.2" cy="14.8" r="4.2" fill="currentColor" />
-      <circle cx="14.8" cy="14.8" r="4.2" fill="#00c805" />
+      <circle cx="14.8" cy="14.8" r="4.2" fill="#d1373d" />
     </svg>
   );
 }

@@ -4,13 +4,8 @@ const nextConfig: NextConfig = {
   /* config options here */
   cacheComponents: true,
   partialPrefetching: true,
-  async rewrites() {
-    return {
-      beforeFiles: process.env.MANDATE_HOSTED_LANDING === "1"
-        ? [{ source: "/", destination: "/mandate-preview/index.html" }]
-        : [],
-    };
-  },
+  // A restored build cache can keep an older globals.css body, shipping pages without their styles.
+  experimental: { turbopackFileSystemCacheForBuild: false },
   turbopack: {
     rules: {
       "*.css": {

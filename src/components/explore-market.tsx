@@ -8,7 +8,7 @@ import type { Index } from "@/lib/index-model";
 import { useStore } from "@/lib/store";
 import { THEME_LABEL, type Stock, type Theme } from "@/lib/universe";
 import { Spark } from "./chart";
-import { Delta, IndexMark, Pills, Tray } from "./ui";
+import { Delta, IndexMark, Pills } from "./ui";
 
 type Filter = "all" | Theme;
 
@@ -41,36 +41,23 @@ export function ExploreMarket({ stocks, initialIndexes, useDeskCatalog }: {
       ...index.positions.map(({ symbol }) => symbol)].join(" ").toLowerCase();
     return (filter === "all" || index.themes.includes(filter)) && terms.every((term) => searchable.includes(term));
   });
-  const community = rows.filter((row) => !row.index.sample);
-  const latest = community[0];
-  const mostHeld = [...community].sort((a, b) => b.index.holders - a.index.holders)[0];
-  const sample = rows.find((row) => row.index.id === "robots-at-work") ?? rows.find((row) => row.index.sample);
 
   return (
     <>
-      <section className="mx-auto max-w-lg pb-8 pt-10 text-center sm:pb-10 sm:pt-16" aria-labelledby="explore-title">
-        <h1 id="explore-title" className="text-[38px] font-medium leading-tight tracking-[-0.045em] sm:text-[54px]">Indexes on Base</h1>
-        <p className="mt-2 text-sm leading-relaxed text-ink-2">See what each basket holds and how it’s performed.</p>
-        <div className="relative mt-5">
-          <span aria-hidden className="absolute left-4 top-1/2 -translate-y-1/2 text-lg text-ink-3">⌕</span>
-          <input type="search" aria-label="Search indexes" placeholder="Search by index, creator or stock"
+      <section className="flex flex-wrap items-end justify-between gap-x-10 gap-y-5 pb-8 pt-8 sm:pt-12" aria-labelledby="explore-title">
+        <div>
+          <h1 id="explore-title" className="text-[40px] font-bold leading-[1.05] tracking-[-0.035em] sm:text-[56px]">Explore indexes</h1>
+          <p className="mt-3 text-[15px] text-ink-2">See what each basket holds and how it’s performed.</p>
+        </div>
+        <div className="relative w-full sm:w-[340px]">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden className="absolute left-4 top-1/2 -translate-y-1/2 text-ink-3">
+            <circle cx="7" cy="7" r="4.6" stroke="currentColor" strokeWidth="1.6" /><path d="m10.6 10.6 3 3" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+          </svg>
+          <input type="search" aria-label="Search indexes" placeholder="Search index, creator or stock"
             value={query} onChange={(event) => setQuery(event.target.value)}
-            className="h-12 w-full rounded-full border border-line bg-white pl-10 pr-4 text-sm shadow-[0_2px_10px_rgb(0_0_0/0.03)]" />
+            className="h-12 w-full rounded-full bg-tray pl-11 pr-4 text-[15px] placeholder:text-ink-3" />
         </div>
       </section>
-
-      {(sample || latest) && !query.trim() && (
-        <div className="mb-6 grid gap-2 sm:grid-cols-3">
-          {latest && <MarketHighlight label="Latest published" row={latest} value={usd(latest.nav)} />}
-          {mostHeld && mostHeld.index.holders > 0 && (
-            <MarketHighlight label="Most held" row={mostHeld} value={`${mostHeld.index.holders.toLocaleString()} holders`} />
-          )}
-          {sample && <MarketHighlight label="Sample to try" row={sample} value={usd(sample.nav)} />}
-          {!latest && <div className="hidden items-center text-sm leading-relaxed text-ink-2 sm:col-span-2 sm:flex sm:px-4">
-            Try a sample basket while the community gets started.
-          </div>}
-        </div>
-      )}
 
       <section aria-label="Index market">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -87,8 +74,8 @@ export function ExploreMarket({ stocks, initialIndexes, useDeskCatalog }: {
           <Pills options={FILTERS} value={filter} onChange={setFilter} />
         </div>
 
-        <Tray>
-          <div className="grid grid-cols-[minmax(0,1fr)_68px_56px] items-center gap-x-3 border-b border-line bg-tray px-3 sm:px-5 py-2.5 text-[13px] font-medium text-ink-3 lg:grid-cols-[minmax(0,1.6fr)_96px_84px_150px_90px_96px]">
+        <div className="mt-5">
+          <div className="grid grid-cols-[minmax(0,1fr)_68px_56px] items-center gap-x-3 border-b border-line px-1 pb-2.5 text-[13px] font-medium text-ink-3 lg:grid-cols-[minmax(0,1.6fr)_96px_84px_150px_90px_96px]">
             <span>Index</span>
             <span className="text-right">Price</span>
             <span className="text-right">1D <span className="sr-only">(simulated)</span></span>
@@ -101,7 +88,7 @@ export function ExploreMarket({ stocks, initialIndexes, useDeskCatalog }: {
               <li key={index.id} className="border-b border-line last:border-0">
                 <Link
                   href={`/i/${index.id}`}
-                  className="grid grid-cols-[minmax(0,1fr)_68px_56px] items-center gap-x-3 px-3 sm:px-5 py-3.5 transition-colors hover:bg-tray/70 lg:grid-cols-[minmax(0,1.6fr)_96px_84px_150px_90px_96px]"
+                  className="grid grid-cols-[minmax(0,1fr)_68px_56px] items-center gap-x-3 rounded-xl px-1 py-4 transition-colors hover:bg-tray/70 lg:grid-cols-[minmax(0,1.6fr)_96px_84px_150px_90px_96px]"
                 >
                   <div className="flex min-w-0 items-center gap-2 sm:gap-3">
                     <IndexMark weights={weights} hue={index.hue} size={30} />
@@ -130,23 +117,9 @@ export function ExploreMarket({ stocks, initialIndexes, useDeskCatalog }: {
               </li>
             )}
           </ul>
-        </Tray>
-        <p className="mt-2 px-3 text-xs text-ink-3">Charts show simulated performance. Holders and assets reflect demo trades.</p>
+        </div>
+        <p className="mt-4 text-xs text-ink-3">Charts show simulated performance. Holders and assets reflect demo trades.</p>
       </section>
     </>
   );
-}
-
-function MarketHighlight({ label, row, value }: {
-  label: string;
-  row: { index: Index; weights: number[] };
-  value: string;
-}) {
-  return <Tray label={label}>
-    <Link href={`/i/${row.index.id}`} className="flex min-w-0 items-center gap-2.5 px-3 py-3 hover:bg-tray">
-      <IndexMark weights={row.weights} hue={row.index.hue} size={30} />
-      <span className="min-w-0 flex-1 truncate text-sm font-semibold">{row.index.name}</span>
-      <span className="num shrink-0 text-xs text-ink-2">{value}</span>
-    </Link>
-  </Tray>;
 }

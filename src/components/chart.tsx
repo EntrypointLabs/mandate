@@ -16,7 +16,7 @@ const toPath = (pts: number[][]) =>
   pts.map(([x, y], i) => `${i ? "L" : "M"}${x.toFixed(2)} ${y.toFixed(2)}`).join("");
 
 export const trendColor = (values: number[]) =>
-  values[values.length - 1] >= values[0] ? "#00c805" : "#ff5000";
+  values[values.length - 1] >= values[0] ? "#17a34a" : "#d1373d";
 
 export function Spark({
   values,

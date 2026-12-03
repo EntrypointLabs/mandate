@@ -47,7 +47,7 @@ export function Portfolio({ stocks }: { stocks: Stock[] }) {
     <div className="pt-8">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-[14px] font-medium text-ink-3">Portfolio value · @{account.handle}</h1>
-        <div className="flex gap-4 text-sm font-medium"><Link href="/creator">Creator studio</Link><Link href="/account">Account</Link></div>
+        <Link href="/account" className="text-sm font-medium underline-offset-4 hover:underline">Account</Link>
       </div>
       <div className="num mt-1 text-[36px] font-semibold leading-none tracking-[-0.02em]">{usd(invested + usdc)}</div>
       <div className="mt-2 flex items-center gap-2 text-[13px]">
@@ -123,7 +123,7 @@ export function Portfolio({ stocks }: { stocks: Stock[] }) {
 
 function Empty({ text, href, cta }: { text: string; href: string; cta: string }) {
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 rounded-[22px] border border-line px-5 py-5 text-[15px] text-ink-2">
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line px-5 py-5 text-[15px] text-ink-2">
       {text}
       <Link href={href} className="rounded-full bg-ink px-4 py-2 text-[13px] font-semibold text-white">
         {cta}

@@ -14,7 +14,7 @@ export function PromptBox({ initial = "", autoFocus = false }: { initial?: strin
         e.preventDefault();
         go(text);
       }}
-      className="flex w-full items-center gap-2 rounded-[26px] border border-line bg-white py-1.5 pl-5 pr-1.5 shadow-[0_8px_40px_rgb(0_0_0/0.04)] focus-within:border-ink/40"
+      className="flex w-full items-center gap-2 rounded-full border border-line bg-white py-1.5 pl-5 pr-1.5 focus-within:border-ink/40"
     >
       <svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden className="shrink-0 text-ink-3">
         <path d="M9 2.5v13M2.5 9h13" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />

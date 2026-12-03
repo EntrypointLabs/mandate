@@ -1,0 +1,143 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import type { Address, WalletClient } from "viem";
+import {
+  buy, connectWallet, describeError, explorer, faucet, hasWallet, missingTokens, onchainReady, publishOnchain,
+  readVault, rebalance, redeem, vaultFor, type VaultState,
+} from "@/lib/chain";
+import { usd } from "@/lib/format";
+import type { Index } from "@/lib/index-model";
+import { Tray } from "./ui";
+
+/**
+ * The index's vault on Base Sepolia, where one exists. Buying here deposits test USDC into the vault and
+ * mints real (testnet) index shares; redeeming pays out the underlying test stock tokens. Renders nothing until
+ * contracts/deployments/84532.json has a factory.
+ */
+export function OnchainPanel({ index, mine }: { index: Index; mine: boolean }) {
+  const [vault, setVault] = useState<Address | null | undefined>(undefined);
+  const [state, setState] = useState<VaultState | null>(null);
+  const [wallet, setWallet] = useState<{ client: WalletClient; address: Address } | null>(null);
+  const [amount, setAmount] = useState("100");
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState("");
+
+  const load = useCallback(async (address?: Address) => {
+    const found = await vaultFor(index.id);
+    return { found, state: found ? await readVault(found, address) : null };
+  }, [index.id]);
+
+  const refresh = async (address = wallet?.address) => {
+    const next = await load(address);
+    setVault(next.found);
+    setState(next.state);
+  };
+
+  useEffect(() => {
+    if (!onchainReady) return;
+    let live = true;
+    load(wallet?.address).then(
+      (next) => { if (live) { setVault(next.found); setState(next.state); } },
+      () => { if (live) setError("Couldn’t reach Base Sepolia."); },
+    );
+    return () => { live = false; };
+  }, [load, wallet?.address]);
+
+  if (!onchainReady || vault === undefined) return null;
+
+  async function run(label: string, action: (client: WalletClient) => Promise<void>) {
+    if (busy) return;
+    setBusy(label);
+    setError("");
+    try {
+      let connected = wallet;
+      if (!connected) {
+        const { wallet: client, address } = await connectWallet();
+        connected = { client, address };
+        setWallet(connected);
+      }
+      await action(connected.client);
+      await refresh(connected.address);
+    } catch (cause) {
+      setError(describeError(cause));
+    } finally {
+      setBusy("");
+    }
+  }
+
+  const missing = missingTokens(index);
+  const isCreator = !!state && !!wallet && state.creator.toLowerCase() === wallet.address.toLowerCase();
+  const value = Number(amount);
+
+  return (
+    <Tray label="On-chain vault" aside="Base Sepolia testnet">
+      <div className="space-y-3 px-4 py-4 text-[14px] sm:px-5">
+        {!vault ? (
+          mine ? (
+            <>
+              <p className="text-ink-2">Publish this index as a vault on Base Sepolia. Its holdings and rules are locked in the contract, and any holder can redeem at any time.</p>
+              {missing.length ? <p className="text-ink-3">No test token yet for {missing.join(", ")}.</p> : (
+                <button type="button" className="auth-primary" disabled={!!busy || !hasWallet()}
+                  onClick={() => void run("publish", (client) => publishOnchain(client, index))}>
+                  {busy === "publish" ? "Publishing…" : "Publish on Base Sepolia"}
+                </button>
+              )}
+              {!hasWallet() && <p className="text-ink-3">Install a browser wallet to publish.</p>}
+            </>
+          ) : <p className="text-ink-3">This index isn’t on-chain yet. Trades here use demo balances.</p>
+        ) : state && (
+          <>
+            <dl className="num grid grid-cols-2 gap-y-2">
+              <dt className="text-ink-3">Share price</dt><dd className="text-right font-medium">{usd(state.sharePrice)}</dd>
+              <dt className="text-ink-3">Vault value</dt><dd className="text-right font-medium">{usd(state.nav)}</dd>
+              {wallet && <>
+                <dt className="text-ink-3">Your shares</dt><dd className="text-right font-medium">{state.shares.toFixed(4)} ({usd(state.shares * state.sharePrice)})</dd>
+                <dt className="text-ink-3">Test USDC</dt><dd className="text-right font-medium">{usd(state.usdc)}</dd>
+              </>}
+            </dl>
+            {!wallet ? (
+              <button type="button" className="auth-primary" disabled={!!busy || !hasWallet()}
+                onClick={() => void run("connect", async () => {})}>
+                {hasWallet() ? (busy ? "Connecting…" : "Connect wallet") : "Install a browser wallet"}
+              </button>
+            ) : (
+              <>
+                {state.usdc < 1 && (
+                  <button type="button" className="auth-social" disabled={!!busy} onClick={() => void run("faucet", (client) => faucet(client))}>
+                    {busy === "faucet" ? "Minting…" : "Get 1,000 test USDC"}
+                  </button>
+                )}
+                <label className="auth-field">Buy with test USDC
+                  <input inputMode="decimal" value={amount} onChange={(event) => setAmount(event.target.value.replace(/[^\d.]/g, ""))} />
+                </label>
+                <button type="button" className="auth-primary" disabled={!!busy || !(value > 0) || value > state.usdc}
+                  onClick={() => void run("buy", (client) => buy(client, state, value))}>
+                  {busy === "buy" ? "Buying…" : `Buy ${value > 0 ? usd(value) : ""}`}
+                </button>
+                {state.shares > 0 && (
+                  <button type="button" className="auth-secondary" disabled={!!busy} onClick={() => void run("redeem", (client) => redeem(client, state, state.shares))}>
+                    {busy === "redeem" ? "Redeeming…" : "Redeem all for the underlying tokens"}
+                  </button>
+                )}
+              </>
+            )}
+            {state.trim.needed && (
+              <div className="rounded-xl bg-note p-3">
+                <p>A holding is over its cap. Trimming sells {(state.trim.turnover * 100).toFixed(1)}% of the vault back to cash.</p>
+                {(state.trim.allowed || isCreator || !wallet) && (
+                  <button type="button" className="auth-secondary" disabled={!!busy || (!state.trim.allowed && !isCreator && !!wallet)}
+                    onClick={() => void run("trim", (client) => rebalance(client, state))}>
+                    {busy === "trim" ? "Trimming…" : state.trim.allowed ? "Run the trim" : "Approve the trim (creator)"}
+                  </button>
+                )}
+              </div>
+            )}
+            <a href={explorer(state.address)} target="_blank" rel="noreferrer" className="block text-[13px] text-ink-3 underline underline-offset-4">View the vault contract</a>
+          </>
+        )}
+        {error && <p role="alert" className="text-down">{error}</p>}
+      </div>
+    </Tray>
+  );
+}

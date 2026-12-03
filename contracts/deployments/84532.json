@@ -1,0 +1,11 @@
+{
+  "chainId": 84532,
+  "deployedAt": null,
+  "deployer": null,
+  "usdc": null,
+  "oracle": null,
+  "swap": null,
+  "factory": null,
+  "stocks": {},
+  "vaults": {}
+}
