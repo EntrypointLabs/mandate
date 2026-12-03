@@ -1,11 +1,27 @@
 {
   "chainId": 84532,
-  "deployedAt": null,
-  "deployer": null,
-  "usdc": null,
-  "oracle": null,
-  "swap": null,
-  "factory": null,
-  "stocks": {},
-  "vaults": {}
+  "deployedAt": "2026-12-03T21:50:01.564Z",
+  "deployer": "0x791c073EFb0A16a0fCCFfDDe6FCf208B877D5f9A",
+  "usdc": "0x0ff268b1331279b31a75d481c6f547f404d0ff19",
+  "oracle": "0x50ee9006358cd0fa30fa4e1a0be4e87c0460f960",
+  "swap": "0xe6d339c497b6f155a373ed5e991261f7db0a087b",
+  "factory": "0xf929ed69e2e24daaf6f91f2583d3233613a8d09c",
+  "stocks": {
+    "AAPL": "0x4b90d089ff8932569b86443460b869ce13930c83",
+    "AMZN": "0x647427b2aa76eec932cecc6a35633bf6d1596441",
+    "ANT": "0x596f0be3cce3e1b6715cf2a69fc27df77cf4afe2",
+    "CRCL": "0xae4fb15bd2a865bd214ed908e10bc9118a3a4efd",
+    "GOOGL": "0x33eb9fe715fc72d46362a0130de8d4998d614660",
+    "INTC": "0x878fd506a38cfada220541db920d0249c8b67c32",
+    "META": "0xf105f4251b0047c135fb1569a75dc5f40c954b39",
+    "MSFT": "0x2ed2778074001ff00fefb30eb2192a5a4321cc92",
+    "MSTR": "0x1fd9c2d09908738df3419516cbfcc9f5ee58a5e0",
+    "NVDA": "0x5a95896fc5859aa27bd894ebec667abff30985cf",
+    "SNDK": "0xfc97b1104663faf9349b130deb46488eeb1d6a42",
+    "SPCX": "0x6bdb2211236ef2f340754b475c70dd9ca2fa3ff2",
+    "TSLA": "0xe07e67593e75ed53f8d5ecb11c9cb11a5f501d96"
+  },
+  "vaults": {
+    "robots-at-work": "0x25168f51a12a57d2479B72ca7e40aF0Da9B29Dca"
+  }
 }
