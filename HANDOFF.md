@@ -13,7 +13,7 @@ Season, Programmable Stock Markets track, under the "Build-your-own stock indexe
 | Web app, full flow | Working. On `main` and live at mandate-ecru.vercel.app (Vercel project `mandate`) |
 | Accounts, indexes, orders | Server-side SQLite (`src/lib/desk-db.ts`), not browser storage |
 | Shared storage on Vercel | Blob store connected (3 December 2026); the SQLite file is synced through it |
-| Sign-in | Privy (email code, Google, Apple), keys set on Vercel and live since 3 December 2026. Demo password accounts hidden |
+| Sign-in | Privy, live. Email code and Google confirmed working; Apple parked, untested. Demo password accounts hidden |
 | Stock list and prices | Live from Coinbase's public API, cached about a minute, snapshot fallback |
 | Chart history | Simulated |
 | Vault contracts | Written and tested (`contracts/`). Target: Base Sepolia. Not deployed yet |
@@ -29,11 +29,9 @@ These need an account or a key this repository can't hold.
 1. **Blob store: done.** It is connected to `mandate` for Production and Preview. New stores set
    `BLOB_STORE_ID` and sign in with the deployment's OIDC token; older ones set `BLOB_READ_WRITE_TOKEN`. Either
    switches the app to the shared database.
-2. **Finish Privy.** The app exists and `PRIVY_APP_ID` and `PRIVY_VERIFICATION_KEY` are set on Vercel for
-   all environments; production serves the Privy sign-up. In dashboard.privy.io, check that email, Google
-   and Apple are enabled and that `mandate-ecru.vercel.app` and the preview domains are allowed origins.
-   Then run the email-code, Google and Apple paths on the live site in a real browser; they have not been
-   run end to end yet.
+2. **Privy: email code and Google work on the live site** (signed in by the owner, 3 December 2026; Portfolio
+   loads and survives a refresh). **Apple sign-in is parked** by the owner's decision and has not been tested;
+   before relying on it, check it is enabled in dashboard.privy.io and try it once.
 3. **Deploy the contracts** with a Base Sepolia key that holds a little test ETH:
    `pnpm contracts:build && PRIVATE_KEY=0x… node contracts/scripts/deploy.mjs`. Commit the
    `contracts/deployments/84532.json` it writes; the index page's "On-chain vault" panel appears once that
@@ -173,7 +171,7 @@ From https://docs.base.org/specifications/b20/tokenized-stocks-on-base, read 1 D
 
 ## Known gaps
 
-- The Privy paths are configured against the real app but no one has completed a sign-in through them yet.
+- Apple sign-in through Privy is untested (parked). Email code and Google are confirmed on the live site.
 - The on-chain panel has been clicked through in a browser against the deployed contracts on a local chain
   with Base Sepolia's chain id (3 December 2026): connect, faucet, approve and buy, a 60% NVDA move flagged as
   over the cap, "Run the trim" (NVDA back to exactly 25.00%, proceeds to cash), and redeem in kind. Screenshots:
