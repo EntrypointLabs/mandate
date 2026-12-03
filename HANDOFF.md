@@ -178,8 +178,9 @@ From https://docs.base.org/specifications/b20/tokenized-stocks-on-base, read 1 D
   `screenshots/onchain-*.png`. On Base Sepolia itself (3 December 2026): the same
   panel was clicked through in a browser against the deployed vault, with a test wallet injected into the page:
   connect, approve and buy $2, then "Redeem all for the underlying tokens" (shares back to 0, no errors).
-  Screenshots: `screenshots/onchain-sepolia-*.png`. This ran on a local build of the `main` commit, not on the
-  Vercel URL, and not with MetaMask or another real wallet extension; try that once before the demo.
+  Screenshots: `screenshots/onchain-sepolia-*.png`. The same click-through then passed on the
+  live site, mandate-ecru.vercel.app (`screenshots/onchain-live-*.png`). The wallet was a test key injected into
+  the page, not MetaMask or another wallet extension; try one of those once before the demo.
 - A vault with a creator fee keeps a few cents' worth of fee shares after everyone else redeems, so its share
   price becomes dust ÷ dust. The panel shows "—" then; deposits still price fairly.
 - Rule parsing covers seven themes and seven exclusions.
