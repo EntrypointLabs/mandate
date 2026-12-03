@@ -16,6 +16,9 @@ describe("testnet deployment", () => {
     expect(sample.rules.maxWeightBps).toBe(Math.round(seed.mandate.maxWeight * 10_000));
     expect(sample.rules.cashFloorBps).toBe(Math.round(seed.mandate.cashFloor * 10_000));
     expect(sample.rules.maxAutoTradeBps).toBe(Math.round(seed.mandate.maxAutoTrade * 10_000));
+    expect(sample.rules.toleranceBps).toBe(Math.round(seed.mandate.tolerance * 10_000));
+    expect(sample.rules.feeBps).toBe(seed.mandate.feeBps);
+    expect(sample.rules.autoTrim).toBe(seed.mandate.autoTrim);
   });
 
   it("deploys a mock token for every priced stock an index can hold", () => {
