@@ -20,12 +20,14 @@ const FILTERS: { value: Filter; label: string }[] = [
   })),
 ];
 
-export function ExploreMarket({ stocks, initialIndexes, useDeskCatalog }: {
+export function ExploreMarket({ stocks, initialIndexes }: {
   stocks: Stock[];
+  /** The signed-out catalog, rendered on the server with gated baskets redacted. */
   initialIndexes: Index[];
-  useDeskCatalog: boolean;
 }) {
-  const deskIndexes = useStore((state) => useDeskCatalog && state.ready && !state.error ? state.indexes : undefined);
+  // Once the desk API has loaded, use its catalog: it is redacted for this reader, so creators and buyers see
+  // (and can search) the baskets they're entitled to, and it also covers a page instance with its own database.
+  const deskIndexes = useStore((state) => state.ready && !state.error ? state.indexes : undefined);
   const indexes = deskIndexes ?? initialIndexes;
   const { stats } = useMarket(stocks);
   const [filter, setFilter] = useState<Filter>("all");

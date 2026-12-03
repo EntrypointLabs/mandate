@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { connection } from "next/server";
 import { ExploreMarket } from "@/components/explore-market";
-import { readDesk, usesTemporaryDatabase } from "@/lib/desk-db";
+import { readDesk } from "@/lib/desk-db";
 import { syncedRead } from "@/lib/desk-sync";
 import { getStocks } from "@/lib/stocks";
 
@@ -14,10 +14,8 @@ export const metadata: Metadata = {
 
 export default async function Page() {
   await connection();
-  // Use the desk API when the page and API may have separate SQLite files.
-  const useDeskCatalog = usesTemporaryDatabase();
   const stocks = await getStocks();
   // Rendered for a signed-out reader, so gated baskets arrive redacted; the desk API fills in what the user may see.
   const initialIndexes = (await syncedRead(() => readDesk(null, stocks))).indexes;
-  return <ExploreMarket stocks={stocks} initialIndexes={initialIndexes} useDeskCatalog={useDeskCatalog} />;
+  return <ExploreMarket stocks={stocks} initialIndexes={initialIndexes} />;
 }
