@@ -175,7 +175,12 @@ From https://docs.base.org/specifications/b20/tokenized-stocks-on-base, read 1 D
 
 - The Privy paths have never run against a real Privy app.
 - The Blob sync has been tested against a simulated store, not yet the real service.
-- The on-chain panel has been built and type-checked but not clicked through against a deployed vault.
+- The on-chain panel has been clicked through in a browser against the deployed contracts on a local chain
+  with Base Sepolia's chain id (3 December 2026): connect, faucet, approve and buy, a 60% NVDA move flagged as
+  over the cap, "Run the trim" (NVDA back to exactly 25.00%, proceeds to cash), and redeem in kind. Screenshots:
+  `screenshots/onchain-*.png`. It has not yet run on Base Sepolia itself.
+- A vault with a creator fee keeps a few cents' worth of fee shares after everyone else redeems, so its share
+  price becomes dust ÷ dust. The panel shows "—" then; deposits still price fairly.
 - Rule parsing covers seven themes and seven exclusions.
 - Seeded creators and holder counts are invented.
 

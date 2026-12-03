@@ -9,5 +9,5 @@
     { "symbol": "GOOGL", "targetBps": 1800 },
     { "symbol": "INTC", "targetBps": 900 }
   ],
-  "rules": { "maxWeightBps": 2500, "toleranceBps": 100, "cashFloorBps": 500, "maxAutoTradeBps": 1000, "feeBps": 50, "autoTrim": true }
+  "rules": { "maxWeightBps": 2500, "toleranceBps": 100, "cashFloorBps": 500, "maxAutoTradeBps": 1000, "feeBps": 0, "autoTrim": true }
 }
