@@ -9,5 +9,5 @@ export default async function Page({ searchParams }: PageProps<"/account">) {
     ? query.next : "/portfolio";
   const settings = privySettings();
   return <Signup key={`${next}/${query.mode ?? ""}`} next={next} startRegister={query.mode === "register"}
-    appId={settings.configured ? settings.appId : ""} allowDemo={!settings.requested} demo={query.demo === "1"} />;
+    appId={settings.configured ? settings.appId : ""} allowDemo={!settings.requested} />;
 }

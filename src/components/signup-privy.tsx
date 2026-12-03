@@ -7,7 +7,7 @@ import { useStore } from "@/lib/store";
 import { SignupFlow, type SignupProps } from "./signup-flow";
 
 export function PrivySignup({ appId, ...props }: SignupProps & { appId: string }) {
-  return <PrivyProvider appId={appId} config={{ loginMethods: ["google", "apple", "email"] }}>
+  return <PrivyProvider appId={appId} config={{ loginMethods: ["google", "apple", "email"], appearance: { theme: "light", accentColor: "#d1373d" } }}>
     <PrivyFlow {...props} />
   </PrivyProvider>;
 }

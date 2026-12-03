@@ -14,16 +14,14 @@ export function Tray({
   className?: string;
 }) {
   return (
-    <section className={`rounded-[28px] bg-tray p-2 ${className}`}>
+    <section className={`overflow-hidden rounded-2xl border border-line bg-white ${className}`}>
       {label && (
-        <div className="flex items-center justify-between gap-3 px-3.5 pb-2.5 pt-2 text-[14px] font-medium text-ink-2">
-          <span>{label}</span>
-          {aside && <span className="font-normal text-ink-3">{aside}</span>}
+        <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3.5 text-[15px] font-semibold sm:px-5">
+          <h2>{label}</h2>
+          {aside && <span className="text-[13px] font-normal text-ink-3">{aside}</span>}
         </div>
       )}
-      <div className="overflow-hidden rounded-[22px] border border-line bg-white shadow-[0_8px_40px_rgb(0_0_0/0.03)]">
-        {children}
-      </div>
+      {children}
     </section>
   );
 }
@@ -117,7 +115,7 @@ export function WeightBar({
           style={{
             flexGrow: p.weight,
             flexBasis: 0,
-            background: cap && p.weight > cap + 0.01 ? "#ff5000" : sliceColor(hue, i, parts.length),
+            background: cap && p.weight > cap + 0.01 ? "#d1373d" : sliceColor(hue, i, parts.length),
           }}
         />
       ))}
@@ -160,7 +158,7 @@ export function Pills<T extends string | number>({
   size?: "sm" | "lg";
 }) {
   return (
-    <div className={`flex w-fit max-w-full shrink-0 gap-0.5 overflow-x-auto ${size === "sm" ? "rounded-full bg-tray p-0.5" : ""}`}>
+    <div className="flex w-fit max-w-full shrink-0 gap-1 overflow-x-auto">
       {options.map((o) => {
         const on = o.value === value;
         return (
@@ -172,7 +170,7 @@ export function Pills<T extends string | number>({
             className={
               size === "lg"
                 ? `whitespace-nowrap rounded-full px-3.5 py-1.5 text-[19px] font-medium tracking-[-0.01em] transition-colors sm:text-[21px] ${on ? "bg-tray text-ink" : "text-ink-3 hover:text-ink"}`
-                : `num whitespace-nowrap rounded-full px-3 py-1.5 text-[13px] font-medium transition-colors ${on ? "bg-white text-ink shadow-[0_1px_2px_rgb(0_0_0/0.12)]" : "text-ink-3 hover:text-ink"}`
+                : `num whitespace-nowrap rounded-full px-3 py-1.5 text-[13px] font-medium transition-colors ${on ? "bg-ink text-white" : "text-ink-2 hover:bg-tray hover:text-ink"}`
             }
           >
             {o.label}
@@ -199,7 +197,7 @@ export function Toggle({
       aria-checked={on}
       aria-label={label}
       onClick={() => onChange(!on)}
-      className={`relative h-6 w-10 shrink-0 rounded-full transition-colors ${on ? "bg-up-line" : "bg-ink/20"}`}
+      className={`relative h-6 w-10 shrink-0 rounded-full transition-colors ${on ? "bg-ink" : "bg-ink/20"}`}
     >
       <span className={`absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform ${on ? "translate-x-4" : ""}`} />
     </button>
@@ -207,7 +205,7 @@ export function Toggle({
 }
 
 export const BUY_BUTTON =
-  "h-12 w-full rounded-full bg-up-line text-[15px] font-semibold text-ink transition-[transform,opacity,filter] hover:brightness-95 active:scale-[0.98] disabled:opacity-35";
+  "h-12 w-full rounded-full bg-brand text-[15px] font-semibold text-white transition-[transform,opacity,background-color] hover:bg-brand-deep active:scale-[0.98] disabled:opacity-35";
 
 export const QUIET_BUTTON =
   "h-11 w-full rounded-full text-[14px] font-semibold text-ink transition-colors hover:bg-tray";
