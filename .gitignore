@@ -43,7 +43,3 @@ next-env.d.ts
 # Local demo account and order database
 /.mandate-data/
 
-
-# Generated files for the approved landing
-/cash-app-preview/site/
-/public/mandate-preview/

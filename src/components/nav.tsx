@@ -23,24 +23,7 @@ export function Nav() {
     return () => window.removeEventListener("focus", onFocus);
   }, [refresh, path]);
 
-  if (path === "/account") return null;
-
-  if (path === "/") return (
-    <header className="landing-header">
-      <div className="landing-inner landing-header-inner">
-        <Link href="/" className="flex items-center gap-2 text-xl font-bold tracking-tight"><Mark />Mandate</Link>
-        <nav aria-label="Main navigation" className="landing-nav-links">
-          <Link href="/explore">Explore</Link>
-          <Link href="/portfolio">Portfolio</Link>
-          <Link href="/creator">Creator Studio</Link>
-        </nav>
-        <div className="landing-header-actions">
-          <Link href={account ? "/portfolio" : "/account"} className="landing-header-signin">{account ? "Portfolio" : "Sign in"}</Link>
-          <Link href="/create" className="landing-header-create">Create index</Link>
-        </div>
-      </div>
-    </header>
-  );
+  if (path === "/" || path === "/account") return null;
 
   return (
     <header className="mx-auto flex w-full max-w-[1180px] flex-wrap items-center justify-between px-5 py-4 sm:px-8">
