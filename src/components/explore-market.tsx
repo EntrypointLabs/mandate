@@ -38,7 +38,7 @@ export function ExploreMarket({ stocks, initialIndexes, useDeskCatalog }: {
   const shown = rows.filter(({ index }) => {
     if (source !== "all" && Boolean(index.sample) !== (source === "sample")) return false;
     const searchable = [index.name, index.creator, ...index.themes.map((theme) => THEME_LABEL[theme]),
-      ...index.positions.map(({ symbol }) => symbol)].join(" ").toLowerCase();
+      ...shownSymbols(index)].join(" ").toLowerCase();
     return (filter === "all" || index.themes.includes(filter)) && terms.every((term) => searchable.includes(term));
   });
 
@@ -47,7 +47,7 @@ export function ExploreMarket({ stocks, initialIndexes, useDeskCatalog }: {
       <section className="flex flex-wrap items-end justify-between gap-x-10 gap-y-5 pb-8 pt-8 sm:pt-12" aria-labelledby="explore-title">
         <div>
           <h1 id="explore-title" className="text-[40px] font-bold leading-[1.05] tracking-[-0.035em] sm:text-[56px]">Explore indexes</h1>
-          <p className="mt-3 text-[15px] text-ink-2">See what each basket holds and how it’s performed.</p>
+          <p className="mt-3 text-[15px] text-ink-2">Compare each index’s rules, fee and performance. Buy one to see its full basket.</p>
         </div>
         <div className="relative w-full sm:w-[340px]">
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden className="absolute left-4 top-1/2 -translate-y-1/2 text-ink-3">
@@ -95,7 +95,7 @@ export function ExploreMarket({ stocks, initialIndexes, useDeskCatalog }: {
                     <div className="min-w-0">
                       <span className="block break-words text-[14px] font-medium leading-snug sm:text-[15px]">{index.name}</span>
                       <span className="block truncate text-[13px] text-ink-3">{index.sample ? "Mandate sample" : `@${index.creator}`}</span>
-                      <span className="block text-[11px] text-ink-3 sm:text-[12px]">{index.positions.slice(0, 3).map((p) => p.symbol).join(" · ")}{index.positions.length > 3 && ` +${index.positions.length - 3}`}</span>
+                      <span className="block text-[11px] text-ink-3 sm:text-[12px]">{basketLine(index)}</span>
                     </div>
                   </div>
                   <span className="num text-right text-[15px] font-medium">{usd(nav)}</span>
@@ -122,4 +122,14 @@ export function ExploreMarket({ stocks, initialIndexes, useDeskCatalog }: {
       </section>
     </>
   );
+}
+
+/** Symbols this reader may see: all of them, or only the teaser when the basket is gated. */
+const shownSymbols = (index: Index) => index.locked ? index.locked.teaser.map((t) => t.symbol) : index.positions.map((p) => p.symbol);
+
+function basketLine(index: Index) {
+  const total = index.locked?.holdings ?? index.positions.length;
+  const symbols = shownSymbols(index).slice(0, 3);
+  if (!symbols.length) return `${total} stocks · unlocks after you buy`;
+  return `${symbols.join(" · ")}${total > symbols.length ? ` +${total - symbols.length}` : ""}`;
 }

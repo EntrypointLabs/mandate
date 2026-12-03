@@ -11,6 +11,14 @@ export function useMarket(stocks: Stock[]) {
   const bySymbol = new Map(stocks.map((s) => [s.symbol, s]));
 
   const stats = (index: Index) => {
+    // A gated index arrives without its holdings, with performance computed on the server.
+    if (index.locked) {
+      const { nav, series, cashWeight, mark, teaser } = index.locked;
+      return {
+        nav, cashWeight, series, weights: mark,
+        d1: change(series, 1), d30: change(series, 30), assets: nav * index.supply, parts: teaser,
+      };
+    }
     const v = valueOf(index.positions, index.cash, pricesFor(index));
     const series = indexSeries(index.positions, index.cash, index.snapshotPrices ?? live, index.snapshotPrices ? {} : index.priceFactors ?? {});
     return {

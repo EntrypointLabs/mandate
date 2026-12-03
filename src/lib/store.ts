@@ -1,7 +1,7 @@
 "use client";
 
 import { create } from "zustand";
-import { seedIndexes, type Desk, type Index, type Order } from "./index-model";
+import type { Desk, Index, Order } from "./index-model";
 
 export { LAUNCH_PRICE, pricesFrom } from "./index-model";
 export type { Index } from "./index-model";
@@ -14,11 +14,10 @@ type State = Desk & {
   transact: <T extends { order?: Order; index?: Index }>(action: Action) => Promise<T>;
 };
 
-const seeds = seedIndexes();
 let revision = 0;
 
 export const useStore = create<State>((set, get) => ({
-  account: null, usdc: 0, held: {}, orders: [], creator: [], indexes: seeds, ready: false, error: "",
+  account: null, usdc: 0, held: {}, orders: [], creator: [], indexes: [], ready: false, error: "",
   async refresh() {
     const requestRevision = ++revision;
     try {

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { feeBpsSchema } from "./fees";
 import type { Prices } from "./engine";
 import type { Index } from "./store";
 import { THEME_LABEL, type Theme } from "./universe";
@@ -35,7 +36,7 @@ export const snapshotSchema = z.object({
     tolerance: fraction,
     autoTrim: z.boolean(),
     maxAutoTrade: fraction,
-    feeBps: z.number().int().min(0).max(100),
+    feeBps: feeBpsSchema,
   }),
 }).refine(({ positions, cash }) =>
   new Set(positions.map((p) => p.symbol)).size === positions.length &&

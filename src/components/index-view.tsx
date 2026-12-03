@@ -4,6 +4,7 @@ import { OnchainPanel } from "./onchain-panel";
 import Link from "next/link";
 import { useState } from "react";
 import { applyProposal, checkMandate, valueOf } from "@/lib/engine";
+import { FEE_NOTICE_DAYS, feeDate, feeLabel, feePercent } from "@/lib/fees";
 import { creatorFeeCents, type Order } from "@/lib/index-model";
 import { SignInLink } from "./account-form";
 import { HISTORY_DAYS } from "@/lib/history";
@@ -66,8 +67,12 @@ export function IndexView({ id, shared, stocks }: { id: string; shared: Index | 
   const { nav, weights, cashWeight, series, parts, assets } = market.stats(index);
   const m = index.mandate;
   const mine = !!account && index.ownerId === account.id;
+  const locked = index.locked;
+  const holdingCount = locked?.holdings ?? index.positions.length;
   const topHoldings = [...parts].sort((a, b) => b.weight - a.weight).slice(0, 3);
-  const fee = m.feeBps ? `${m.feeBps / 100}% ${index.snapshotPrices ? "per year (archived)" : "per buy"}` : "None";
+  const hiddenCount = holdingCount - topHoldings.length;
+  const fee = m.feeBps ? `${feePercent(m.feeBps)} ${index.snapshotPrices ? "per year (archived)" : "per buy"}` : "None";
+  const feeChange = index.snapshotPrices ? null : index.feeChange;
   const permission = m.autoTrim ? `Auto-trim up to ${pct(m.maxAutoTrade, 0)} per rebalance` : "Creator approval required";
   const proposal = index.pending ? checkMandate(index.positions, index.cash, prices, m) : null;
   const after = proposal ? applyProposal(index.positions, index.cash, prices, proposal) : null;
@@ -107,6 +112,12 @@ export function IndexView({ id, shared, stocks }: { id: string; shared: Index | 
 
       <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-8 lg:grid-cols-[minmax(0,1fr)_360px]">
         <div className="space-y-10">
+          {locked?.pendingTrim && (
+            <section className="rounded-2xl border border-down/15 bg-note p-5" aria-label="Rebalance approval">
+              <p className="text-xs font-semibold uppercase tracking-wide text-down">Awaiting approval</p>
+              <p className="mt-1 text-[15px]">A holding is over the {exactPct(m.maxWeight)} cap. The trim needs the creator’s approval, so no trades have run.</p>
+            </section>
+          )}
           {proposal && projected && (
             <section className="rounded-2xl border border-down/15 bg-note p-5" aria-label="Rebalance approval">
               <p className="text-xs font-semibold uppercase tracking-wide text-down">Awaiting approval</p>
@@ -169,7 +180,9 @@ export function IndexView({ id, shared, stocks }: { id: string; shared: Index | 
                 <p role="status">{shareStatus}</p>
                 {shareLink && (
                   <>
-                    <p className="mt-1 text-ink-2">{index.snapshotPrices ? "Anyone with this link can view the saved snapshot." : "Anyone with this link can view this index and sign in to trade."}</p>
+                    <p className="mt-1 text-ink-2">{index.snapshotPrices ? "Anyone with this link can view the saved snapshot."
+                      : index.publicBasket ? "Anyone with this link can view this index, including its full basket, and sign in to trade."
+                      : "Anyone with this link can see the rules, fee and performance. The full basket unlocks after they buy."}</p>
                     <input aria-label="Share link" readOnly value={shareLink}
                       onFocus={(event) => event.currentTarget.select()}
                       className="mt-2 w-full rounded-lg border border-line bg-white px-2 py-1" />
@@ -191,9 +204,13 @@ export function IndexView({ id, shared, stocks }: { id: string; shared: Index | 
                 {hover == null ? `Past ${RANGES.find((r) => r.value === range)?.label}` : dayLabel(shownRange.length - 1 - hover, now)}
               </span>
             </div>
-            <p className="mt-4 break-words text-[15px] leading-relaxed text-ink-2">{index.prompt}</p>
+            <p className="mt-4 break-words text-[15px] leading-relaxed text-ink-2">{index.description || index.prompt}</p>
+            {!locked && index.description && index.prompt && (
+              <p className="mt-1 break-words text-[13px] text-ink-3">Built from: “{index.prompt}”</p>
+            )}
             <dl className="mt-3 grid grid-cols-2 border-t border-line sm:grid-cols-4">
-              <Stat k="Top holdings" v={topHoldings.map((p) => p.symbol).join(" · ")} />
+              <Stat k={locked ? "Top holding" + (topHoldings.length === 1 ? "" : "s") : "Top holdings"}
+                v={(topHoldings.map((p) => p.symbol).join(" · ") || `${holdingCount} stocks`) + (locked && hiddenCount > 0 && topHoldings.length ? ` +${hiddenCount}` : "")} />
               <Stat k="Weight cap" v={exactPct(m.maxWeight)} />
               <Stat k="Rebalancing" v={permission} />
               <Stat k="Creator fee" v={fee} />
@@ -214,13 +231,13 @@ export function IndexView({ id, shared, stocks }: { id: string; shared: Index | 
               {!index.snapshotPrices && <Stat k="Demo assets" v={compactUsd(assets)} />}
               {!index.snapshotPrices && <Stat k="Demo holders" v={index.holders.toLocaleString()} />}
               <Stat k="Cash reserve" v={m.cashFloor ? exactPct(m.cashFloor) : "None"} />
-              <Stat k="Stocks" v={String(index.positions.length)} />
+              <Stat k="Stocks" v={String(holdingCount)} />
               <Stat k="Simulated 3M" v={<Delta value={series[series.length - 1] / series[0] - 1} />} />
               <Stat k="Published" v={ageDays ? `${ageDays} days ago` : "Today"} />
             </dl>
           </section>
 
-          <section>
+          {locked ? <LockedHoldings index={index} bySymbol={bySymbol} /> : <section>
             <h2 className="mb-3 text-[20px] font-semibold tracking-[-0.01em]">Holdings</h2>
             <Tray>
               <div className="px-5 pb-2 pt-5">
@@ -270,16 +287,21 @@ export function IndexView({ id, shared, stocks }: { id: string; shared: Index | 
                 )}
               </ul>
             </Tray>
-          </section>
+          </section>}
 
           <section>
             <h2 className="text-[20px] font-semibold tracking-[-0.01em]">Rules</h2>
-            <p className="mt-1 text-sm text-ink-3">Locked at publication.</p>
+            <p className="mt-1 text-sm text-ink-3">
+              Locked at publication{index.snapshotPrices ? "." : `, except the creator fee: cuts apply at once, rises only after ${FEE_NOTICE_DAYS} days’ notice.`}
+            </p>
             <ul className="mt-3 divide-y divide-line border-y border-line text-[15px]">
               <li className="py-3">Target cap of {exactPct(m.maxWeight)} per company. A trim is triggered after {m.tolerance * 100} percentage point{m.tolerance === 0.01 ? "" : "s"} of drift past the cap.</li>
               {m.cashFloor > 0 && <li className="py-3">At least {exactPct(m.cashFloor)} cash after a rebalance, when proceeds allow.</li>}
               <li className="py-3">{permission}. Rebalances can only trade existing holdings and cash.</li>
-              <li className="py-3">Creator fee: {fee}.{!index.snapshotPrices && " Any purchase fee is shown in the order review and credited to the creator."}</li>
+              <li className="py-3">
+                Creator fee: {fee}.{!index.snapshotPrices && " Any purchase fee is shown in the order review and credited to the creator. You never pay more than the fee shown when you confirm."}
+                {feeChange && <span className="mt-1 block font-medium text-down">Rising to {feePercent(feeChange.bps)} per buy on {feeDate(feeChange.at)}. Orders placed before then pay {feePercent(m.feeBps)}.</span>}
+              </li>
             </ul>
             {index.flags.some((f) => f.kind !== "excluded") && (
               <div className="mt-4 rounded-2xl bg-note p-5">
@@ -316,7 +338,7 @@ export function IndexView({ id, shared, stocks }: { id: string; shared: Index | 
         <div id="trade" className="scroll-mt-4 space-y-4 lg:sticky lg:top-6">
           <TradeCard index={index} nav={nav} weights={weights} cashWeight={cashWeight} ready={ready && !!saved} />
           <OnchainPanel index={index} mine={mine} />
-          {mine && (
+          {mine && !locked && (
             <>
               <Link href="/creator" className="block text-center text-sm font-semibold underline underline-offset-4">View holders and creator earnings</Link>
               <MarketCard index={index} working={working} simulate={simulate} />
@@ -336,6 +358,68 @@ export function IndexView({ id, shared, stocks }: { id: string; shared: Index | 
   );
 }
 
+/** The paywalled holdings list: the teaser rows from the server, then a card in place of the rest. */
+function LockedHoldings({ index, bySymbol }: { index: Index; bySymbol: Map<string, Stock> }) {
+  const locked = index.locked!;
+  const hidden = locked.holdings - locked.teaser.length;
+  return (
+    <section aria-labelledby="holdings-title">
+      <div className="mb-3 flex items-baseline justify-between gap-3">
+        <h2 id="holdings-title" className="text-[20px] font-semibold tracking-[-0.01em]">Holdings</h2>
+        <span className="num text-sm text-ink-3">{locked.holdings} stocks{locked.cashWeight > 0 ? ` + ${exactPct(locked.cashWeight)} cash` : ""}</span>
+      </div>
+      <Tray>
+        <ul>
+          {locked.teaser.map((t, i) => (
+            <li key={t.symbol} className="flex items-center gap-3.5 border-b border-line px-5 py-3.5">
+              <StockIcon stock={bySymbol.get(t.symbol)} size={36} />
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-baseline gap-x-2">
+                  <span className="truncate text-[15px] font-medium">{bySymbol.get(t.symbol) ? shortName(bySymbol.get(t.symbol)!.name) : t.symbol}</span>
+                  <span className="text-[12px] font-medium text-ink-3">{t.symbol} · {i === 0 ? "largest holding" : "second largest"}</span>
+                </div>
+                <div className="text-[13px] text-ink-2">{index.reasons[t.symbol]?.why}</div>
+              </div>
+              <div className="num text-[17px] font-semibold">{exactPct(t.weight)}</div>
+            </li>
+          ))}
+          {hidden > 0 && (
+            <li className="relative">
+              {/* Placeholder rows only: the real holdings are never sent to this reader. */}
+              <div aria-hidden className="select-none blur-[3px]">
+                {Array.from({ length: Math.min(hidden, 3) }, (_, i) => (
+                  <div key={i} className="flex items-center gap-3.5 border-b border-line px-5 py-3.5 last:border-0">
+                    <span className="h-9 w-9 shrink-0 rounded-full bg-tray" />
+                    <div className="flex-1 space-y-1.5"><div className="h-3 w-32 rounded bg-tray" /><div className="h-2.5 w-48 max-w-full rounded bg-tray" /></div>
+                    <div className="h-4 w-12 rounded bg-tray" />
+                  </div>
+                ))}
+              </div>
+              <div className="absolute inset-0 grid place-items-center bg-white/55 p-4">
+                <div className="max-w-sm rounded-2xl border border-line bg-white p-5 text-center shadow-[0_8px_30px_rgb(0_0_0/0.08)]">
+                  <p className="text-[15px] font-semibold">Buy to see the full basket</p>
+                  <p className="mt-1 text-[13px] text-ink-2">
+                    {hidden} {locked.teaser.length ? "more " : ""}{hidden === 1 ? "stock" : "stocks"}, each with its weight and the reason it’s in.
+                    Unlocks as soon as your first order fills.
+                  </p>
+                  <a href="#trade" className="mt-3 inline-grid h-10 place-items-center rounded-full bg-brand px-5 text-[14px] font-semibold text-white">Buy this index</a>
+                </div>
+              </div>
+            </li>
+          )}
+          {locked.cashWeight > 0 && (
+            <li className="flex items-center gap-3.5 border-t border-line px-5 py-3.5">
+              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-tray text-[15px] font-semibold text-ink-2">$</span>
+              <div className="flex-1 text-[15px] font-medium">Cash</div>
+              <div className="num text-[17px] font-semibold">{exactPct(locked.cashWeight)}</div>
+            </li>
+          )}
+        </ul>
+      </Tray>
+    </section>
+  );
+}
+
 function Stat({ k, v }: { k: string; v: React.ReactNode }) {
   return (
     <div className="border-b border-line py-3.5 pr-4">
@@ -350,6 +434,8 @@ type Review = {
   cents: number;
   price: number;
   fee: number;
+  /** The creator fee rate shown in this review; the server refuses the order if the fee is now higher. */
+  bps: number;
   sellAll: boolean;
 };
 
@@ -385,6 +471,7 @@ function TradeCard({ index, nav, weights, cashWeight, ready }: {
     try {
       const { order } = await transact({ action: "trade", order: {
         orderId: review.id, indexId: index.id, side, cents: review.cents, sellAll: review.sellAll, quote: review.price,
+        ...(side === "buy" ? { feeBps: review.bps } : {}),
       } });
       if (!order) throw new Error("Couldn’t retrieve your order receipt.");
       setReceipt(order);
@@ -445,10 +532,28 @@ function TradeCard({ index, nav, weights, cashWeight, ready }: {
             {side === "buy" && (
               <details className="mt-3 rounded-xl bg-tray p-3 text-sm">
                 <summary className="cursor-pointer font-medium">See what you’re buying</summary>
-                <dl className="divide-y divide-line">
-                  {index.positions.map((position, i) => <Row key={position.symbol} k={position.symbol} v={usd(review.cents / 100 * weights[i])} />)}
-                  {cashWeight > 0 && <Row k="Cash" v={usd(review.cents / 100 * cashWeight)} />}
-                </dl>
+                {index.locked ? (
+                  <>
+                    <dl className="divide-y divide-line">
+                      {index.locked.teaser.map((t) => <Row key={t.symbol} k={t.symbol} v={usd(review.cents / 100 * t.weight)} />)}
+                      {index.locked.holdings > index.locked.teaser.length && (
+                        <Row k={`${index.locked.teaser.length ? "Other " : ""}${index.locked.holdings - index.locked.teaser.length} stocks`}
+                          v={usd(review.cents / 100 * (1 - cashWeight - index.locked.teaser.reduce((total, t) => total + t.weight, 0)))} />
+                      )}
+                      {cashWeight > 0 && <Row k="Cash" v={usd(review.cents / 100 * cashWeight)} />}
+                    </dl>
+                    <p className="mt-2 text-ink-2">
+                      {index.locked.holdings} stocks, at most {exactPct(index.mandate.maxWeight)} each
+                      {index.mandate.cashFloor > 0 ? `, at least ${exactPct(index.mandate.cashFloor)} in cash` : ""}.
+                      The full list of holdings and weights unlocks as soon as your order fills, and stays visible after you sell.
+                    </p>
+                  </>
+                ) : (
+                  <dl className="divide-y divide-line">
+                    {index.positions.map((position, i) => <Row key={position.symbol} k={position.symbol} v={usd(review.cents / 100 * weights[i])} />)}
+                    {cashWeight > 0 && <Row k="Cash" v={usd(review.cents / 100 * cashWeight)} />}
+                  </dl>
+                )}
               </details>
             )}
             {changedQuote && <p className="mt-3 text-sm text-down">The quote changed. Edit to review a fresh estimate.</p>}
@@ -477,13 +582,14 @@ function TradeCard({ index, nav, weights, cashWeight, ready }: {
             <dl className="mt-2 divide-y divide-line text-sm">
               <Row k={side === "buy" ? "Buying power" : "Position value"} v={usd(side === "buy" ? buyingPower : holding)} />
               <Row k="Price per unit" v={usd(nav)} />
-              {side === "buy" && <Row k="Creator fee" v={bps ? `${bps / 100}% per buy` : "None"} />}
+              {side === "buy" && <Row k="Creator fee" v={feeLabel(bps)} />}
             </dl>
             <button type="button" disabled={!canReview} onClick={() => {
               setError("");
-              setReview({ id: crypto.randomUUID(), cents, price: nav, fee, sellAll });
+              setReview({ id: crypto.randomUUID(), cents, price: nav, fee, bps: side === "buy" ? bps : 0, sellAll });
             }} className={`${BUY_BUTTON} mt-3`}>Review order</button>
             {over && <p className="mt-2 text-sm text-down">This exceeds your {side === "buy" ? "buying power" : "position value"}.</p>}
+            {side === "buy" && index.locked && <p className="mt-3 text-xs text-ink-2">You’ll see the full basket once your order fills.</p>}
           </>
         )}
       </div>

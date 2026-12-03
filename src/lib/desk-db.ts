@@ -5,7 +5,10 @@ import { dirname, resolve } from "node:path";
 import { DatabaseSync, type SQLOutputValue } from "node:sqlite";
 import { z } from "zod";
 import { applyProposal, checkMandate, valueOf } from "./engine";
-import { creatorFeeCents, draftIndex, pricesFrom, seedIndexes, settle, STARTING_USDC, type Account, type CreatorIndex, type Desk, type Index, type Order } from "./index-model";
+import { currentFee, feeBpsSchema, planFeeChange } from "./fees";
+import { canSeeBasket, redactIndex, withCurrentFee, type Reader } from "./gate";
+import { creatorFeeCents, draftIndex, pricesFrom, settle, STARTING_USDC, type Account, type CreatorIndex, type Desk, type Index, type Order } from "./index-model";
+import { seedIndexes } from "./seeds";
 import { snapshotSchema } from "./shared-index";
 import { exactPct, slug } from "./format";
 import type { Stock } from "./universe";
@@ -179,14 +182,49 @@ function asOrder(row: Row): Order {
   };
 }
 
-export function readDesk(user: UserRow | null): Desk {
+/** Who `user` is for gating: the indexes they hold now and the ones they have ever bought. */
+function readerOf(user: UserRow | null): Reader {
+  if (!user) return null;
   const connection = db();
-  const indexes = connection.prepare(`
+  const ids = (sql: string) => new Set(connection.prepare(sql).all(user.id).map((row) => String(row.index_id)));
+  return {
+    id: user.id,
+    holds: ids("SELECT index_id FROM positions WHERE account_id = ?"),
+    bought: ids("SELECT DISTINCT index_id FROM orders WHERE account_id = ? AND side = 'buy'"),
+  };
+}
+
+/** The index as `reader` may see it: the current fee applied, and the basket redacted unless they're entitled. */
+export function viewIndex(index: Index, reader: Reader, stocks: Stock[], now = Date.now()): Index {
+  const current = withCurrentFee(index, now);
+  if (canSeeBasket(current, reader)) return current;
+  return redactIndex(current, pricesFrom(stocks, index.priceFactors ?? {}), pricesFrom(stocks, {}));
+}
+
+/** One index for a reader who isn't signed in, e.g. for link previews. */
+export function readPublicIndex(id: string, stocks: Stock[], now = Date.now()) {
+  const row = db().prepare(`
+    SELECT i.document, COUNT(p.account_id) AS holders, COALESCE(SUM(p.units), 0) AS supply
+    FROM indexes i LEFT JOIN positions p ON p.index_id = i.id WHERE i.id = ? GROUP BY i.id
+  `).get(id);
+  if (!row) return null;
+  return viewIndex({ ...JSON.parse(String(row.document)) as Index, holders: Number(row.holders), supply: Number(row.supply) }, null, stocks, now);
+}
+
+/**
+ * Everything the signed-in user (or a visitor, when `user` is null) may see. Gated baskets are redacted here,
+ * on the server, so neither the API nor any page that renders this sends holdings to a reader without access.
+ */
+export function readDesk(user: UserRow | null, stocks: Stock[], now = Date.now()): Desk {
+  const connection = db();
+  const reader = readerOf(user);
+  const stored = connection.prepare(`
     SELECT i.document, COUNT(p.account_id) AS holders, COALESCE(SUM(p.units), 0) AS supply
     FROM indexes i LEFT JOIN positions p ON p.index_id = i.id GROUP BY i.id
   `).all().map((row) => ({
     ...JSON.parse(String(row.document)) as Index, holders: Number(row.holders), supply: Number(row.supply),
   })).sort((a, b) => Number(Boolean(a.sample)) - Number(Boolean(b.sample)) || b.createdAt - a.createdAt);
+  const indexes = stored.map((index) => viewIndex(index, reader, stocks, now));
 
   if (!user) return { account: null, usdc: 0, held: {}, orders: [], creator: [], indexes };
   const account: Account = { id: user.id, email: user.password === "privy" ? "" : user.email, handle: user.handle };
@@ -236,8 +274,11 @@ export const publication = z.object({
   mandate: z.object({
     maxWeight: fraction.refine((n) => n > 0), cashFloor: fraction,
     autoTrim: z.boolean(), maxAutoTrade: fraction,
-    feeBps: z.number().int().min(0).max(100),
+    feeBps: feeBpsSchema,
   }),
+  /** Show the full basket to everyone instead of only to buyers. */
+  publicBasket: z.boolean().default(false),
+  description: z.string().trim().max(200).optional(),
 });
 
 export function publishIndex(user: UserRow, input: z.infer<typeof publication>, stocks: Stock[]) {
@@ -250,9 +291,12 @@ export function publishIndex(user: UserRow, input: z.infer<typeof publication>, 
       mandate.cashFloor > basket.cash + 1e-9 || (mandate.autoTrim && mandate.maxAutoTrade <= 0)) {
     throw new DeskError("Review the allocation, stock availability and rebalance limits before publishing.");
   }
-  const index = draftIndex({ ...input, creator: user.handle, prices, mandate: { ...mandate, tolerance: 0.01 } });
+  const { publicBasket, description, ...draft } = input;
+  const index = draftIndex({ ...draft, creator: user.handle, prices, mandate: { ...mandate, tolerance: 0.01 } });
   index.id = `${user.handle}-${slug(input.name)}`;
   index.ownerId = user.id;
+  index.publicBasket = publicBasket;
+  if (description) index.description = description;
   const result = db().prepare("INSERT OR IGNORE INTO indexes VALUES (?, ?, ?)")
     .run(index.id, user.id, JSON.stringify(index));
   if (!result.changes) throw new DeskError("You already published an index with that name.", 409);
@@ -263,9 +307,11 @@ export const tradeOrder = z.object({
   orderId: z.uuid(), indexId: z.string().min(1).max(120), side: z.enum(["buy", "sell"]),
   cents: z.number().int().min(1).max(100_000_000), sellAll: z.boolean().optional(),
   quote: z.number().positive(),
+  /** The creator fee the buyer was shown. The order is refused if the fee is now higher. */
+  feeBps: feeBpsSchema.optional(),
 });
 
-export function placeOrder(user: UserRow, request: z.infer<typeof tradeOrder>, stocks: Stock[]) {
+export function placeOrder(user: UserRow, request: z.infer<typeof tradeOrder>, stocks: Stock[], now = Date.now()) {
   return atomic(() => {
     const connection = db();
     const index = storedIndex(request.indexId);
@@ -292,7 +338,10 @@ export function placeOrder(user: UserRow, request: z.infer<typeof tradeOrder>, s
     let fee = 0;
     let units: number;
     if (request.side === "buy") {
-      fee = index.ownerId && index.ownerId !== user.id ? creatorFeeCents(cents, index.mandate.feeBps) : 0;
+      const feeBps = index.ownerId && index.ownerId !== user.id ? currentFee(index, now) : 0;
+      // Never charge more than the fee the buyer saw when they reviewed the order.
+      if (feeBps > (request.feeBps ?? 0)) throw new DeskError("The creator fee changed. Review the order again.", 409);
+      fee = creatorFeeCents(cents, feeBps);
       const debit = connection.prepare("UPDATE accounts SET cents = cents - ? WHERE id = ? AND cents >= ?").run(cents + fee, user.id, cents + fee);
       if (!debit.changes) throw new DeskError("This order exceeds your buying power.");
       if (fee && index.ownerId) connection.prepare("UPDATE accounts SET cents = cents + ? WHERE id = ?").run(fee, index.ownerId);
@@ -314,7 +363,7 @@ export function placeOrder(user: UserRow, request: z.infer<typeof tradeOrder>, s
         .run(held - units, Math.round(cost * (held - units) / held), user.id, index.id);
       connection.prepare("UPDATE accounts SET cents = cents + ? WHERE id = ?").run(cents, user.id);
     }
-    const at = Date.now();
+    const at = now;
     connection.prepare("INSERT INTO orders VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
       .run(request.orderId, user.id, index.id, request.side, cents, fee, units, price, at);
     return asOrder({ id: request.orderId, index_id: index.id, index_name: index.name, side: request.side, cents, fee, units, price, at });
@@ -346,5 +395,32 @@ export function simulateIndex(user: UserRow, id: string, operation: { kind: "mov
       index = settle(index, prices);
     }
     db().prepare("UPDATE indexes SET document = ? WHERE id = ?").run(JSON.stringify(index), id);
+  });
+}
+
+export const indexSettings = z.union([
+  z.object({ feeBps: feeBpsSchema }),
+  z.object({ publicBasket: z.boolean() }),
+]);
+
+/** The creator changes the fee (see `planFeeChange`) or who can see the basket. Each change is logged. */
+export function updateIndexSettings(user: UserRow, id: string, change: z.infer<typeof indexSettings>, now = Date.now()) {
+  return atomic(() => {
+    const index = storedIndex(id);
+    if (!index.ownerId || index.ownerId !== user.id) throw new DeskError("Only the creator can manage this index.", 403);
+    let next: Index;
+    if ("feeBps" in change) {
+      const plan = planFeeChange(index, change.feeBps, now);
+      if ("error" in plan) throw new DeskError(plan.error);
+      next = { ...index, mandate: { ...index.mandate, feeBps: plan.feeBps }, feeChange: plan.feeChange,
+        log: [{ at: now, kind: "fee", text: plan.text }, ...index.log] };
+    } else {
+      if (Boolean(index.publicBasket) === change.publicBasket) throw new DeskError("Nothing to change.");
+      next = { ...index, publicBasket: change.publicBasket, log: [{ at: now, kind: "visibility", text: change.publicBasket
+        ? "The creator made the full basket public."
+        : "The creator made the basket visible to buyers only." }, ...index.log] };
+    }
+    db().prepare("UPDATE indexes SET document = ? WHERE id = ?").run(JSON.stringify(next), id);
+    return next;
   });
 }
