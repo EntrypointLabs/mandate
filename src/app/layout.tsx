@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Inter } from "next/font/google";
 import { SiteFooter } from "@/components/site-footer";
 import { Nav } from "@/components/nav";
+import { SiteMain } from "@/components/site-main";
 import "./globals.css";
 
 const inter = Inter({ variable: "--font-inter", subsets: ["latin"] });
@@ -17,7 +18,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     <html lang="en" className={`${inter.variable} antialiased`}>
       <body className="min-h-dvh">
         <Nav />
-        <main className="site-main mx-auto w-full max-w-[1180px] px-5 pb-16 sm:px-8">{children}</main>
+        <SiteMain>{children}</SiteMain>
         <SiteFooter />
       </body>
     </html>

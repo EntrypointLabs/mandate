@@ -19,7 +19,7 @@ Season, Programmable Stock Markets track, under the "Build-your-own stock indexe
 | Vault contracts | Written and tested (`contracts/`). Target: Base Sepolia. Not deployed yet |
 | Wallet and on-chain buy/redeem/trim | Built into the index page; switches on once the contracts are deployed |
 | Terms and Privacy | `/terms`, `/privacy`, linked from sign-up and the footer |
-| Landing | Our own code (`src/components/landing-story.tsx`) |
+| Landing | Our own code (`src/components/landing.tsx`, `src/app/landing.css`) |
 | Tests | 54, Vitest: engine, Blob sync, vault, deploy |
 
 ## To do by hand
@@ -48,7 +48,7 @@ These need an account or a key this repository can't hold.
   swap venue are mocks we deploy.
 - **The landing is ours.** The previous "approved landing" downloaded cash.app's live HTML and compiled
   JavaScript on every Vercel build and rewrote its text. That was a copyright and eligibility risk and made
-  our build depend on their site. It is deleted; `landing-story.tsx`, already in the same style, is the
+  our build depend on their site. It is deleted; `landing.tsx` rebuilds the same look in our own code and is the
   landing. `cash-app-preview/` and `vercel.json` are gone.
 - **Demo password accounts once Privy is on:** hidden, so there is one account system. Set
   `MANDATE_ALLOW_DEMO_ACCOUNTS=1` to keep them as a "Use a demo account instead" link (useful if judges
@@ -132,7 +132,7 @@ src/
     terms/, privacy/        Legal pages
     api/desk/route.ts       The one API: sign-in, publish, trade, simulate; every write goes through desk-sync
   components/
-    landing-story.tsx       Landing sections
+    landing.tsx             Landing sections (styles in app/landing.css)
     signup-flow.tsx, signup-privy.tsx, account-form.tsx, auth-shell.tsx   Sign-in
     index-view.tsx          Index page; onchain-panel.tsx is its vault panel
     composer.tsx, manual-builder.tsx, creator-studio.tsx, portfolio.tsx, explore-market.tsx
