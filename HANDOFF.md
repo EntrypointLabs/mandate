@@ -13,11 +13,11 @@ Season, Programmable Stock Markets track, under the "Build-your-own stock indexe
 | Web app, full flow | Working. On `main` and live at mandate-ecru.vercel.app (Vercel project `mandate`) |
 | Accounts, indexes, orders | Server-side SQLite (`src/lib/desk-db.ts`), not browser storage |
 | Shared storage on Vercel | Blob store connected (3 December 2026); the SQLite file is synced through it |
-| Sign-in | Privy (email code, Google, Apple), keys set on Vercel and live since 3 December 2026. Demo password accounts hidden |
+| Sign-in | Privy, live. Email code and Google confirmed working; Apple parked, untested. Demo password accounts hidden |
 | Stock list and prices | Live from Coinbase's public API, cached about a minute, snapshot fallback |
 | Chart history | Simulated |
-| Vault contracts | Written and tested (`contracts/`). Target: Base Sepolia. Not deployed yet |
-| Wallet and on-chain buy/redeem/trim | Built into the index page; switches on once the contracts are deployed |
+| Vault contracts | Deployed to Base Sepolia (3 December 2026). Addresses in `contracts/deployments/84532.json`; factory `0xf929ed69e2e24daaf6f91f2583d3233613a8d09c`, sample vault (Robots at Work) `0x25168f51a12a57d2479B72ca7e40aF0Da9B29Dca` |
+| Wallet and on-chain buy/redeem/trim | On the index page ("On-chain vault" panel), reading and writing the deployed contracts |
 | Terms and Privacy | `/terms`, `/privacy`, linked from sign-up and the footer |
 | Landing | Our own code (`src/components/landing.tsx`, `src/app/landing.css`) |
 | Creator fees | Any fee from 0% to 5% per purchase, editable in Creator Studio (cuts at once, rises after 7 days' notice) |
@@ -31,15 +31,13 @@ These need an account or a key this repository can't hold.
 1. **Blob store: done.** It is connected to `mandate` for Production and Preview. New stores set
    `BLOB_STORE_ID` and sign in with the deployment's OIDC token; older ones set `BLOB_READ_WRITE_TOKEN`. Either
    switches the app to the shared database.
-2. **Finish Privy.** The app exists and `PRIVY_APP_ID` and `PRIVY_VERIFICATION_KEY` are set on Vercel for
-   all environments; production serves the Privy sign-up. In dashboard.privy.io, check that email, Google
-   and Apple are enabled and that `mandate-ecru.vercel.app` and the preview domains are allowed origins.
-   Then run the email-code, Google and Apple paths on the live site in a real browser; they have not been
-   run end to end yet.
-3. **Deploy the contracts** with a Base Sepolia key that holds a little test ETH:
-   `pnpm contracts:build && PRIVATE_KEY=0x… node contracts/scripts/deploy.mjs`. Commit the
-   `contracts/deployments/84532.json` it writes; the index page's "On-chain vault" panel appears once that
-   file has a factory. Run `node contracts/scripts/sync-prices.mjs` on a schedule to keep mock prices live.
+2. **Privy: email code and Google work on the live site** (signed in by the owner, 3 December 2026; Portfolio
+   loads and survives a refresh). **Apple sign-in is parked** by the owner's decision and has not been tested;
+   before relying on it, check it is enabled in dashboard.privy.io and try it once.
+3. **Contracts: deployed.** To redeploy: `pnpm contracts:build && PRIVATE_KEY=0x… node contracts/scripts/deploy.mjs`
+   and commit the `contracts/deployments/84532.json` it writes. The deployer (`0x791c…5f9A`) owns the mock
+   oracle. **Still to do:** run `PRIVATE_KEY=0x… node contracts/scripts/sync-prices.mjs` on a schedule to keep
+   mock prices live; they currently hold the values set at deploy.
 4. **Read `/terms` and `/privacy`.** They promise that demo data is deleted after judging. Their contact,
    `NEXT_PUBLIC_MANDATE_CONTACT`, is set on Vercel to the team address (3 December 2026).
 
@@ -180,7 +178,7 @@ or data fetching. Things that already caught us out:
 6. **Breached limit, automatic:** in the creator's market controls, move NVDA +60%. It reaches ~34.8% and is
    trimmed back to 25%; Activity says why.
 7. **Breached limit, needs approval:** switch auto-trim off, move again; "Approve this trim" appears.
-8. On-chain (once deployed): the same index page's "On-chain vault" panel. Connect a wallet, get test
+8. On-chain: the same index page's "On-chain vault" panel. Connect a wallet, get test
    USDC, buy, then redeem for the underlying test stock tokens. The vault enforces the same cap.
 
 ## Code map
@@ -237,11 +235,16 @@ From https://docs.base.org/specifications/b20/tokenized-stocks-on-base, read 1 D
 
 ## Known gaps
 
-- The Privy paths are configured against the real app but no one has completed a sign-in through them yet.
+- Apple sign-in through Privy is untested (parked). Email code and Google are confirmed on the live site.
 - The on-chain panel has been clicked through in a browser against the deployed contracts on a local chain
   with Base Sepolia's chain id (3 December 2026): connect, faucet, approve and buy, a 60% NVDA move flagged as
   over the cap, "Run the trim" (NVDA back to exactly 25.00%, proceeds to cash), and redeem in kind. Screenshots:
-  `screenshots/onchain-*.png`. It has not yet run on Base Sepolia itself.
+  `screenshots/onchain-*.png`. On Base Sepolia itself (3 December 2026): the same
+  panel was clicked through in a browser against the deployed vault, with a test wallet injected into the page:
+  connect, approve and buy $2, then "Redeem all for the underlying tokens" (shares back to 0, no errors).
+  Screenshots: `screenshots/onchain-sepolia-*.png`. The same click-through then passed on the
+  live site, mandate-ecru.vercel.app (`screenshots/onchain-live-*.png`). The wallet was a test key injected into
+  the page, not MetaMask or another wallet extension; try one of those once before the demo.
 - A vault with a creator fee keeps a few cents' worth of fee shares after everyone else redeems, so its share
   price becomes dust ÷ dust. The panel shows "—" then; deposits still price fairly.
 - Rule parsing covers seven themes and seven exclusions.
