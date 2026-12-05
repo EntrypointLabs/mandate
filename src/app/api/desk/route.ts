@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { DeskError, endSession, getAccount, indexSettings, placeOrder, publication, publishIndex, readDesk, SESSION_AGE, signIn, signInWithPrivy, simulateIndex, tradeOrder, updateIndexSettings } from "@/lib/desk-db";
+import { DeskError, endSession, getAccount, grantVaultAccess, indexPublishers, indexSettings, linkedWallets, linkWallet, saveWalletChallenge, unlinkWallet, walletAddress, walletChallengeFor, placeOrder, publication, publishIndex, readDesk, SESSION_AGE, signIn, signInWithPrivy, simulateIndex, tradeOrder, updateIndexSettings } from "@/lib/desk-db";
 import { syncedRead, syncedWrite } from "@/lib/desk-sync";
 import { demoAccountsAllowed, privySettings, verifyPrivyToken } from "@/lib/privy-server";
 import { getStocks } from "@/lib/stocks";
+import { checkVaultShares, SAMPLE_PUBLISHER, verifyWalletSignature, WALLET_CHALLENGE_MS, walletChallenge } from "@/lib/vault-access";
 
 const SESSION = "mandate_session";
 const indexes = z.string().min(1).max(120);
@@ -23,6 +24,10 @@ const actionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("reset"), indexId: indexes }),
   z.object({ action: z.literal("approve"), indexId: indexes }),
   z.object({ action: z.literal("settings"), indexId: indexes, change: indexSettings }),
+  z.object({ action: z.literal("wallet-challenge"), address: walletAddress }),
+  z.object({ action: z.literal("wallet-link"), address: walletAddress, signature: z.string().regex(/^0x[0-9a-fA-F]+$/).max(20_000), indexId: indexes.optional() }),
+  z.object({ action: z.literal("wallet-unlink"), address: walletAddress }),
+  z.object({ action: z.literal("vault-access"), indexId: indexes }),
 ]);
 
 const json = (value: unknown, status = 200) => NextResponse.json(value, {
@@ -84,6 +89,9 @@ export async function POST(request: NextRequest) {
     }
 
     const stocks = await getStocks();
+    if (command.action === "wallet-challenge" || command.action === "wallet-link" || command.action === "vault-access") {
+      return json(await walletCommand(request, command, oldToken, stocks));
+    }
     const result = await syncedWrite(() => {
       const user = sessionAccount(oldToken);
       if (!user) throw new DeskError("Sign in to continue.", 401);
@@ -106,6 +114,9 @@ export async function POST(request: NextRequest) {
         case "settings":
           updateIndexSettings(user, command.indexId, command.change);
           break;
+        case "wallet-unlink":
+          unlinkWallet(user, command.address);
+          break;
       }
       return { desk: readDesk(user, stocks) };
     });
@@ -116,4 +127,58 @@ export async function POST(request: NextRequest) {
     console.error("Mandate demo request failed", error);
     return json({ error: "Something went wrong. Try again." }, 500);
   }
+}
+
+type WalletCommand = Extract<z.infer<typeof actionSchema>, { action: "wallet-challenge" | "wallet-link" | "vault-access" }>;
+
+/**
+ * Linking a wallet and unlocking baskets through vault shares. Signature checks and chain reads are awaited
+ * before the database write, so a slow RPC never holds the write lock; the write then re-checks the challenge.
+ */
+async function walletCommand(request: NextRequest, command: WalletCommand, token: string | undefined, stocks: Awaited<ReturnType<typeof getStocks>>) {
+  const user = await syncedRead(() => sessionAccount(token));
+  if (!user) throw new DeskError("Sign in to continue.", 401);
+  const now = Date.now();
+  if (command.action === "wallet-challenge") {
+    const message = walletChallenge({
+      address: command.address, handle: user.handle, domain: request.nextUrl.host, uri: request.nextUrl.origin, now,
+    });
+    await syncedWrite(() => saveWalletChallenge(user, command.address, message, now + WALLET_CHALLENGE_MS));
+    return { message };
+  }
+  if (command.action === "wallet-link") {
+    const message = await syncedRead(() => walletChallengeFor(user, command.address, now));
+    if (!message) throw new DeskError("That signature request expired. Try linking again.", 409);
+    if (!await verifyWalletSignature(command.address, message, command.signature as `0x${string}`)) {
+      throw new DeskError("The signature doesn’t match this wallet.", 401);
+    }
+    const check = command.indexId ? await vaultCheck(command.indexId, [command.address]).catch(() => "no-shares" as const) : "no-shares";
+    const unlocked = check === "held" && command.indexId ? [command.indexId] : [];
+    return syncedWrite(() => {
+      linkWallet(user, command.address, message, unlocked, now);
+      return { desk: readDesk(user, stocks), unlocked: unlocked.length > 0, check };
+    });
+  }
+  const wallets = await syncedRead(() => linkedWallets(user));
+  if (!wallets.length) throw new DeskError("Link a wallet first.", 409);
+  const check = await vaultCheck(command.indexId, wallets).catch((cause) => {
+    if (cause instanceof DeskError) throw cause;
+    throw new DeskError("Couldn’t reach Base Sepolia. Try again.", 503);
+  });
+  if (check === "unverified") {
+    throw new DeskError("This vault wasn’t published from a wallet the creator has linked, so it can’t unlock the basket.", 409);
+  }
+  const holds = check === "held";
+  return syncedWrite(() => {
+    if (holds) grantVaultAccess(user, [command.indexId], now);
+    return { desk: readDesk(user, stocks), unlocked: holds, check };
+  });
+}
+
+/** Checks vault shares for `indexId`, counting the vault only if its owner (or Mandate, for samples) published it. */
+async function vaultCheck(indexId: string, wallets: `0x${string}`[]) {
+  const publishers = await syncedRead(() => indexPublishers(indexId));
+  if (!publishers) throw new DeskError("That index doesn’t exist.", 404);
+  const trusted = publishers.sample ? (SAMPLE_PUBLISHER ? [SAMPLE_PUBLISHER] : []) : publishers.wallets;
+  return checkVaultShares(indexId, wallets, trusted);
 }

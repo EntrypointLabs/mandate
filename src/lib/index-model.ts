@@ -184,5 +184,7 @@ export type CreatorIndex = {
 export type Desk = {
   account: Account | null; usdc: number; held: Record<string, Holding>;
   indexes: Index[]; orders: Order[]; creator: CreatorIndex[];
+  /** Wallets the account has linked by signature, lower-case. */
+  wallets: `0x${string}`[];
 };
 export const creatorFeeCents = (amount: number, bps: number) => Math.round(amount * bps / 10_000);

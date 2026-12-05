@@ -77,6 +77,17 @@ function db() {
     CREATE INDEX IF NOT EXISTS orders_by_account ON orders(account_id, at);
     CREATE INDEX IF NOT EXISTS orders_by_index ON orders(index_id);
     CREATE INDEX IF NOT EXISTS positions_by_index ON positions(index_id);
+    CREATE TABLE IF NOT EXISTS wallets (
+      address TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES accounts(id), linked_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS wallet_challenges (
+      account_id TEXT PRIMARY KEY REFERENCES accounts(id), address TEXT NOT NULL, message TEXT NOT NULL, expires INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS vault_access (
+      account_id TEXT NOT NULL REFERENCES accounts(id), index_id TEXT NOT NULL REFERENCES indexes(id), at INTEGER NOT NULL,
+      PRIMARY KEY(account_id, index_id)
+    );
+    CREATE INDEX IF NOT EXISTS wallets_by_account ON wallets(account_id);
   `);
   const insert = connection.prepare("INSERT OR IGNORE INTO indexes VALUES (?, NULL, ?)");
   seedIndexes().forEach((index) => insert.run(index.id, JSON.stringify(index)));
@@ -193,7 +204,9 @@ function readerOf(user: UserRow | null): Reader {
   return {
     id: user.id,
     holds: ids("SELECT index_id FROM positions WHERE account_id = ?"),
-    bought: ids("SELECT DISTINCT index_id FROM orders WHERE account_id = ? AND side = 'buy'"),
+    // Demo purchases, plus indexes unlocked by holding vault shares in a linked wallet.
+    bought: ids(`SELECT DISTINCT index_id FROM orders WHERE account_id = ?1 AND side = 'buy'
+      UNION SELECT index_id FROM vault_access WHERE account_id = ?1`),
   };
 }
 
@@ -229,7 +242,7 @@ export function readDesk(user: UserRow | null, stocks: Stock[], now = Date.now()
   })).sort((a, b) => Number(Boolean(a.sample)) - Number(Boolean(b.sample)) || b.createdAt - a.createdAt);
   const indexes = stored.map((index) => viewIndex(index, reader, stocks, now));
 
-  if (!user) return { account: null, usdc: 0, held: {}, orders: [], creator: [], indexes };
+  if (!user) return { account: null, usdc: 0, held: {}, orders: [], creator: [], indexes, wallets: [] };
   const account: Account = { id: user.id, email: user.password === "privy" ? "" : user.email, handle: user.handle };
   const held = Object.fromEntries(connection.prepare("SELECT * FROM positions WHERE account_id = ?").all(user.id)
     .map((row) => [row.index_id, { tokens: Number(row.units), cost: Number(row.cost_cents) / 100 }]));
@@ -256,7 +269,8 @@ export function readDesk(user: UserRow | null, stocks: Stock[], now = Date.now()
     return { indexId: index.id, earnings: Number(metrics?.earnings) / 100, buyVolume: Number(metrics?.volume) / 100,
       purchases: Number(metrics?.purchases), holders, recentPurchases };
   });
-  return { account, usdc: Number(connection.prepare("SELECT cents FROM accounts WHERE id = ?").get(user.id)?.cents) / 100, held, orders, creator, indexes };
+  return { account, usdc: Number(connection.prepare("SELECT cents FROM accounts WHERE id = ?").get(user.id)?.cents) / 100, held, orders, creator, indexes,
+    wallets: linkedWallets(user) };
 }
 
 const fraction = z.number().min(0).max(1);
@@ -426,4 +440,67 @@ export function updateIndexSettings(user: UserRow, id: string, change: z.infer<t
     db().prepare("UPDATE indexes SET document = ? WHERE id = ?").run(JSON.stringify(next), id);
     return next;
   });
+}
+
+/*
+ * Wallet linking. A buyer who buys through a vault has no demo order, so the gate can't see them. They link a
+ * wallet by signing a challenge the server wrote (see vault-access.ts); the server then reads their vault shares
+ * and records access here, which lasts after they redeem, like a demo purchase. One wallet links to one account,
+ * so a single wallet's shares can't unlock baskets for many accounts.
+ */
+
+export const walletAddress = z.string().regex(/^0x[0-9a-fA-F]{40}$/).transform((value) => value.toLowerCase() as `0x${string}`);
+
+export function linkedWallets(user: UserRow) {
+  return db().prepare("SELECT address FROM wallets WHERE account_id = ? ORDER BY linked_at").all(user.id)
+    .map((row) => String(row.address) as `0x${string}`);
+}
+
+/** Stores the one outstanding challenge for this account, replacing any earlier one. */
+export function saveWalletChallenge(user: UserRow, address: string, message: string, expires: number) {
+  db().prepare("INSERT OR REPLACE INTO wallet_challenges VALUES (?, ?, ?, ?)").run(user.id, address.toLowerCase(), message, expires);
+}
+
+/** The challenge this account was given for `address`, if it hasn't expired. */
+export function walletChallengeFor(user: UserRow, address: string, now = Date.now()) {
+  const row = db().prepare("SELECT message FROM wallet_challenges WHERE account_id = ? AND address = ? AND expires > ?")
+    .get(user.id, address.toLowerCase(), now);
+  return row ? String(row.message) : null;
+}
+
+/**
+ * Links `address` to the account once its signature over `message` has been verified, consuming the challenge
+ * so it can't be replayed, and records any indexes the wallet's vault shares unlock.
+ */
+export function linkWallet(user: UserRow, address: string, message: string, unlocked: string[], now = Date.now()) {
+  atomic(() => {
+    const wallet = address.toLowerCase();
+    const used = db().prepare("DELETE FROM wallet_challenges WHERE account_id = ? AND address = ? AND message = ? AND expires > ?")
+      .run(user.id, wallet, message, now);
+    if (!used.changes) throw new DeskError("That signature request expired. Try linking again.", 409);
+    const owner = db().prepare("SELECT account_id FROM wallets WHERE address = ?").get(wallet);
+    if (owner && owner.account_id !== user.id) throw new DeskError("That wallet is linked to another Mandate account.", 409);
+    if (!owner) db().prepare("INSERT INTO wallets VALUES (?, ?, ?)").run(wallet, user.id, now);
+    grantVaultAccess(user, unlocked, now);
+  });
+}
+
+/** Wallets that may have published `indexId`'s vault: those linked to its owner. Null if the index doesn't exist. */
+export function indexPublishers(indexId: string) {
+  const index = db().prepare("SELECT owner_id FROM indexes WHERE id = ?").get(indexId);
+  if (!index) return null;
+  if (index.owner_id == null) return { sample: true, wallets: [] as `0x${string}`[] };
+  const wallets = db().prepare("SELECT address FROM wallets WHERE account_id = ?").all(String(index.owner_id))
+    .map((row) => String(row.address) as `0x${string}`);
+  return { sample: false, wallets };
+}
+
+export function grantVaultAccess(user: UserRow, indexIds: string[], now = Date.now()) {
+  const insert = db().prepare("INSERT OR IGNORE INTO vault_access SELECT ?, id, ? FROM indexes WHERE id = ?");
+  for (const id of indexIds) insert.run(user.id, now, id);
+}
+
+export function unlinkWallet(user: UserRow, address: string) {
+  const removed = db().prepare("DELETE FROM wallets WHERE address = ? AND account_id = ?").run(address.toLowerCase(), user.id);
+  if (!removed.changes) throw new DeskError("That wallet isn’t linked to your account.", 404);
 }
