@@ -22,7 +22,7 @@ Season, Programmable Stock Markets track, under the "Build-your-own stock indexe
 | Landing | Our own code (`src/components/landing.tsx`, `src/app/landing.css`) |
 | Creator fees | Any fee from 0% to 5% per purchase, editable in Creator Studio (cuts at once, rises after 7 days' notice) |
 | Gated baskets | Full holdings only for the creator, holders and past buyers; redacted on the server |
-| Tests | 80, Vitest: engine, fees, gating, wallet linking, Blob sync, vault, deploy |
+| Tests | 82, Vitest: engine, fees, gating, wallet linking, Blob sync, vault, deploy |
 
 ## To do by hand
 
@@ -116,8 +116,15 @@ connected wallet holds shares and the basket is locked:
 2. The wallet signs it (no transaction). `wallet-link` checks the signature on the server (`verifyMessage`
    offline, then ERC-1271/6492 on Base Sepolia for smart wallets), consumes the challenge so it can't be replayed,
    and links the address. One wallet belongs to one account.
-3. The server reads `vaultOf(indexId)` and `balanceOf(wallet)` itself; shares > 0 records a row in `vault_access`,
-   which `readerOf` treats like a filled order. A wallet that's already linked just calls `vault-access`.
+3. The server reads `vaultOf(indexId)`, the vault's `creator()` and `balanceOf(wallet)` itself; shares > 0
+   records a row in `vault_access`, which `readerOf` treats like a filled order. A linked wallet just calls
+   `vault-access`.
+4. **The vault must be the creator's.** `MandateFactory.create` takes any index ID from anyone, so a squatter
+   could deploy a vault under a gated index's ID and buy shares in it. A vault only counts when its `creator()` is
+   a wallet linked to the index owner's account (`indexPublishers`), or the deployer in `84532.json` for sample
+   indexes. Publishing from the on-chain panel links the publishing wallet first; a creator whose vault predates
+   this sees "Link this wallet". A squatted ID still blocks the real creator from publishing on-chain (a
+   contract issue: the factory would need a signature from Mandate to bind IDs).
 Code: `src/lib/vault-access.ts`, the wallet functions in `desk-db.ts`, `walletCommand` in `api/desk/route.ts`.
 Chain reads and signature checks run before the database write, never inside it. Limits: only a current balance
 counts (someone who already redeemed and never linked isn't recognised; there's no event scan); access, like a

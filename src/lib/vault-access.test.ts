@@ -5,12 +5,12 @@ vi.hoisted(() => { process.env.MANDATE_DEMO_DB = ":memory:"; });
 
 import {
   getAccount, linkedWallets, linkWallet, publication, publishIndex, readDesk, saveWalletChallenge, signIn, unlinkWallet,
-  walletChallengeFor, grantVaultAccess,
+  walletChallengeFor, grantVaultAccess, indexPublishers,
 } from "./desk-db";
 import type { Index } from "./index-model";
 import snapshot from "./stocks.snapshot.json";
 import type { Stock } from "./universe";
-import { holdsVaultShares, verifyWalletSignature, WALLET_CHALLENGE_MS, walletChallenge, type ChainReader } from "./vault-access";
+import { checkVaultShares, verifyWalletSignature, WALLET_CHALLENGE_MS, walletChallenge, type ChainReader } from "./vault-access";
 
 const stocks = snapshot as Stock[];
 
@@ -58,19 +58,40 @@ describe("wallet signatures", () => {
 describe("vault share checks", () => {
   const vault = "0x00000000000000000000000000000000000000aa";
   const holder = "0x00000000000000000000000000000000000000b1";
-  function chain(balances: Record<string, bigint>, vaultAddress = vault): ChainReader {
+  const owner = "0x00000000000000000000000000000000000000c1";
+  const squatter = "0x00000000000000000000000000000000000000e1";
+  function chain(balances: Record<string, bigint>, options: { vault?: string; creator?: string } = {}): ChainReader {
     return {
       verifyMessage: async () => false,
-      readContract: async ({ functionName, args }) =>
-        functionName === "vaultOf" ? vaultAddress : balances[String(args?.[0]).toLowerCase()] ?? BigInt(0),
+      readContract: async ({ functionName, args }) => {
+        if (functionName === "vaultOf") return options.vault ?? vault;
+        if (functionName === "creator") return options.creator ?? owner;
+        return balances[String(args?.[0]).toLowerCase()] ?? BigInt(0);
+      },
     };
   }
 
-  it("is true only when a linked wallet holds shares in the index's vault", async () => {
-    expect(await holdsVaultShares("robots", [holder], chain({ [holder]: BigInt(5) }))).toBe(true);
-    expect(await holdsVaultShares("robots", [holder], chain({}))).toBe(false);
-    expect(await holdsVaultShares("robots", [], chain({ [holder]: BigInt(5) }))).toBe(false);
-    expect(await holdsVaultShares("robots", [holder], chain({ [holder]: BigInt(5) }, `0x${"0".repeat(40)}`))).toBe(false);
+  it("counts shares only in a vault the index's owner published", async () => {
+    expect(await checkVaultShares("robots", [holder], [owner], chain({ [holder]: BigInt(5) }))).toBe("held");
+    expect(await checkVaultShares("robots", [holder], [owner], chain({}))).toBe("no-shares");
+    expect(await checkVaultShares("robots", [], [owner], chain({ [holder]: BigInt(5) }))).toBe("no-shares");
+    expect(await checkVaultShares("robots", [holder], [owner], chain({ [holder]: BigInt(5) }, { vault: `0x${"0".repeat(40)}` }))).toBe("no-vault");
+  });
+
+  it("ignores a vault someone else deployed under the index's ID", async () => {
+    const squatted = chain({ [holder]: BigInt(5) }, { creator: squatter });
+    expect(await checkVaultShares("robots", [holder], [owner], squatted)).toBe("unverified");
+    expect(await checkVaultShares("robots", [holder], [], squatted)).toBe("unverified");
+  });
+
+  it("trusts only wallets linked to the index's owner as publishers", () => {
+    expect(indexPublishers("no-such-index")).toBeNull();
+    expect(indexPublishers("robots-at-work")).toEqual({ sample: true, wallets: [] });
+    expect(indexPublishers(gated.id)).toEqual({ sample: false, wallets: [] });
+    const wallet = "0x00000000000000000000000000000000000000f5";
+    saveWalletChallenge(creator, wallet, "pub", Date.now() + WALLET_CHALLENGE_MS);
+    linkWallet(creator, wallet, "pub", []);
+    expect(indexPublishers(gated.id)).toEqual({ sample: false, wallets: [wallet] });
   });
 });
 

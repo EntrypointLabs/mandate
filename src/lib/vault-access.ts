@@ -9,8 +9,11 @@ import deployment from "../../contracts/deployments/84532.json";
  * wallet proves ownership by signing a message the server wrote, and share balances are read from Base Sepolia.
  */
 
-type Deployment = { factory: Address | null };
-const factory = (deployment as unknown as Deployment).factory;
+type Deployment = { factory: Address | null; deployer?: Address | null };
+const { factory, deployer } = deployment as unknown as Deployment;
+
+/** The wallet that published Mandate's own sample indexes on-chain; they have no owning account to link one. */
+export const SAMPLE_PUBLISHER = deployer ?? null;
 
 /** The subset of a viem public client used here, so tests can pass a stand-in. */
 export type ChainReader = {
@@ -58,15 +61,26 @@ export async function verifyWalletSignature(address: Address, message: string, s
   }
 }
 
-/** True when any of `wallets` holds shares in the vault published for `indexId`. */
-export async function holdsVaultShares(indexId: string, wallets: Address[], chain = reader()) {
-  if (!factory || !wallets.length) return false;
+export type VaultCheck = "held" | "no-shares" | "no-vault" | "unverified";
+
+/**
+ * Whether any of `wallets` holds shares in the vault published for `indexId`. Anyone can call the factory with
+ * any index ID, so a vault only counts when its on-chain creator is one of `publishers`: a wallet the index's
+ * owner has linked (or Mandate's deployer, for sample indexes). Otherwise a squatter could deploy a vault under
+ * a gated index's ID, buy their own shares and unlock the real basket.
+ */
+export async function checkVaultShares(
+  indexId: string, wallets: Address[], publishers: Address[], chain = reader(),
+): Promise<VaultCheck> {
+  if (!factory || !wallets.length) return "no-shares";
   const vault = await chain.readContract({
     address: factory, abi: mandateFactoryAbi, functionName: "vaultOf", args: [keccak256(toHex(indexId))],
   }) as Address;
-  if (/^0x0{40}$/i.test(vault)) return false;
+  if (/^0x0{40}$/i.test(vault)) return "no-vault";
+  const creator = await chain.readContract({ address: vault, abi: mandateVaultAbi, functionName: "creator" }) as Address;
+  if (!publishers.some((publisher) => publisher.toLowerCase() === creator.toLowerCase())) return "unverified";
   const balances = await Promise.all(wallets.map((wallet) => chain.readContract({
     address: vault, abi: mandateVaultAbi, functionName: "balanceOf", args: [wallet],
   }) as Promise<bigint>));
-  return balances.some((balance) => balance > BigInt(0));
+  return balances.some((balance) => balance > BigInt(0)) ? "held" : "no-shares";
 }

@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { DeskError, endSession, getAccount, grantVaultAccess, indexSettings, linkedWallets, linkWallet, saveWalletChallenge, unlinkWallet, walletAddress, walletChallengeFor, placeOrder, publication, publishIndex, readDesk, SESSION_AGE, signIn, signInWithPrivy, simulateIndex, tradeOrder, updateIndexSettings } from "@/lib/desk-db";
+import { DeskError, endSession, getAccount, grantVaultAccess, indexPublishers, indexSettings, linkedWallets, linkWallet, saveWalletChallenge, unlinkWallet, walletAddress, walletChallengeFor, placeOrder, publication, publishIndex, readDesk, SESSION_AGE, signIn, signInWithPrivy, simulateIndex, tradeOrder, updateIndexSettings } from "@/lib/desk-db";
 import { syncedRead, syncedWrite } from "@/lib/desk-sync";
 import { demoAccountsAllowed, privySettings, verifyPrivyToken } from "@/lib/privy-server";
 import { getStocks } from "@/lib/stocks";
-import { holdsVaultShares, verifyWalletSignature, WALLET_CHALLENGE_MS, walletChallenge } from "@/lib/vault-access";
+import { checkVaultShares, SAMPLE_PUBLISHER, verifyWalletSignature, WALLET_CHALLENGE_MS, walletChallenge } from "@/lib/vault-access";
 
 const SESSION = "mandate_session";
 const indexes = z.string().min(1).max(120);
@@ -152,20 +152,33 @@ async function walletCommand(request: NextRequest, command: WalletCommand, token
     if (!await verifyWalletSignature(command.address, message, command.signature as `0x${string}`)) {
       throw new DeskError("The signature doesn’t match this wallet.", 401);
     }
-    const unlocked = command.indexId && await holdsVaultShares(command.indexId, [command.address]).catch(() => false)
-      ? [command.indexId] : [];
+    const check = command.indexId ? await vaultCheck(command.indexId, [command.address]).catch(() => "no-shares" as const) : "no-shares";
+    const unlocked = check === "held" && command.indexId ? [command.indexId] : [];
     return syncedWrite(() => {
       linkWallet(user, command.address, message, unlocked, now);
-      return { desk: readDesk(user, stocks), unlocked: unlocked.length > 0 };
+      return { desk: readDesk(user, stocks), unlocked: unlocked.length > 0, check };
     });
   }
   const wallets = await syncedRead(() => linkedWallets(user));
   if (!wallets.length) throw new DeskError("Link a wallet first.", 409);
-  const holds = await holdsVaultShares(command.indexId, wallets).catch(() => {
+  const check = await vaultCheck(command.indexId, wallets).catch((cause) => {
+    if (cause instanceof DeskError) throw cause;
     throw new DeskError("Couldn’t reach Base Sepolia. Try again.", 503);
   });
+  if (check === "unverified") {
+    throw new DeskError("This vault wasn’t published from a wallet the creator has linked, so it can’t unlock the basket.", 409);
+  }
+  const holds = check === "held";
   return syncedWrite(() => {
     if (holds) grantVaultAccess(user, [command.indexId], now);
-    return { desk: readDesk(user, stocks), unlocked: holds };
+    return { desk: readDesk(user, stocks), unlocked: holds, check };
   });
+}
+
+/** Checks vault shares for `indexId`, counting the vault only if its owner (or Mandate, for samples) published it. */
+async function vaultCheck(indexId: string, wallets: `0x${string}`[]) {
+  const publishers = await syncedRead(() => indexPublishers(indexId));
+  if (!publishers) throw new DeskError("That index doesn’t exist.", 404);
+  const trusted = publishers.sample ? (SAMPLE_PUBLISHER ? [SAMPLE_PUBLISHER] : []) : publishers.wallets;
+  return checkVaultShares(indexId, wallets, trusted);
 }
