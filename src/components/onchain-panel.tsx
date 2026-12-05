@@ -3,11 +3,13 @@
 import { useCallback, useEffect, useState } from "react";
 import type { Address, WalletClient } from "viem";
 import {
-  buy, connectWallet, describeError, explorer, faucet, hasWallet, missingTokens, onchainReady, publishOnchain,
+  ChainError, buy, connectWallet, describeError, explorer, faucet, hasWallet, missingTokens, onchainReady, publishOnchain,
   readVault, rebalance, redeem, vaultFor, type VaultState,
 } from "@/lib/chain";
 import { usd } from "@/lib/format";
 import type { Index } from "@/lib/index-model";
+import { useStore } from "@/lib/store";
+import { SignInLink } from "./account-form";
 import { Tray } from "./ui";
 
 /**
@@ -22,6 +24,9 @@ export function OnchainPanel({ index, mine }: { index: Index; mine: boolean }) {
   const [amount, setAmount] = useState("100");
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
+  const account = useStore((s) => s.account);
+  const linked = useStore((s) => s.wallets);
+  const transact = useStore((s) => s.transact);
 
   const load = useCallback(async (address?: Address) => {
     const found = await vaultFor(index.id);
@@ -64,6 +69,31 @@ export function OnchainPanel({ index, mine }: { index: Index; mine: boolean }) {
     } finally {
       setBusy("");
     }
+  }
+
+  /** Proves the wallet is yours (a free signature), then lets the server read your vault shares and unlock the basket. */
+  async function unlock(client: WalletClient, address: Address) {
+    try {
+      await linkAndUnlock(client, address);
+    } catch (cause) {
+      // Keep the server's explanation ("linked to another account", "expired") rather than a generic chain error.
+      if (cause instanceof Error && !(cause instanceof ChainError) && !/user rejected|denied/i.test(cause.message)) throw new ChainError(cause.message);
+      throw cause;
+    }
+  }
+
+  async function linkAndUnlock(client: WalletClient, address: Address) {
+    const wallet = address.toLowerCase() as Address;
+    let result: { unlocked?: boolean };
+    if (linked.includes(wallet)) {
+      result = await transact<{ unlocked?: boolean }>({ action: "vault-access", indexId: index.id });
+    } else {
+      const { message } = await transact<{ message?: string }>({ action: "wallet-challenge", address: wallet });
+      if (!message) throw new ChainError("Couldn’t start linking. Try again.");
+      const signature = await client.signMessage({ account: address, message });
+      result = await transact<{ unlocked?: boolean }>({ action: "wallet-link", address: wallet, signature, indexId: index.id });
+    }
+    if (!result.unlocked) throw new ChainError("This wallet holds no shares in this vault yet.");
   }
 
   const missing = missingTokens(index);
@@ -119,6 +149,26 @@ export function OnchainPanel({ index, mine }: { index: Index; mine: boolean }) {
                   <button type="button" className="auth-secondary" disabled={!!busy} onClick={() => void run("redeem", (client) => redeem(client, state, state.shares))}>
                     {busy === "redeem" ? "Redeeming…" : "Redeem all for the underlying tokens"}
                   </button>
+                )}
+                {index.locked && state.shares > 0 && (
+                  <div className="rounded-xl bg-tray p-3">
+                    <p className="font-medium">Your vault shares unlock the full basket.</p>
+                    {account ? (
+                      <>
+                        <p className="mt-1 text-ink-2">
+                          {linked.includes(wallet.address.toLowerCase() as Address)
+                            ? "This wallet is linked to your account."
+                            : `Sign a message to link this wallet to @${account.handle}. It’s free and sends no transaction.`}
+                        </p>
+                        <button type="button" className="auth-secondary" disabled={!!busy}
+                          onClick={() => void run("unlock", (client) => unlock(client, wallet.address))}>
+                          {busy === "unlock" ? "Unlocking…" : linked.includes(wallet.address.toLowerCase() as Address) ? "Unlock the basket" : "Link wallet and unlock"}
+                        </button>
+                      </>
+                    ) : (
+                      <SignInLink next={`/i/${index.id}`} className="mt-1 block underline underline-offset-4">Sign in to link this wallet</SignInLink>
+                    )}
+                  </div>
                 )}
               </>
             )}

@@ -11,13 +11,13 @@ type State = Desk & {
   ready: boolean;
   error: string;
   refresh: () => Promise<void>;
-  transact: <T extends { order?: Order; index?: Index }>(action: Action) => Promise<T>;
+  transact: <T extends object = { order?: Order; index?: Index }>(action: Action) => Promise<T>;
 };
 
 let revision = 0;
 
 export const useStore = create<State>((set, get) => ({
-  account: null, usdc: 0, held: {}, orders: [], creator: [], indexes: [], ready: false, error: "",
+  account: null, usdc: 0, held: {}, orders: [], creator: [], indexes: [], wallets: [], ready: false, error: "",
   async refresh() {
     const requestRevision = ++revision;
     try {
@@ -29,7 +29,7 @@ export const useStore = create<State>((set, get) => ({
       if (requestRevision === revision) set({ ready: true, error: error instanceof Error ? error.message : "Couldn’t load the demo." });
     }
   },
-  async transact<T extends { order?: Order; index?: Index }>(action: Action) {
+  async transact<T extends object = { order?: Order; index?: Index }>(action: Action) {
     const response = await fetch("/api/desk", {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(action),
     });
@@ -39,7 +39,7 @@ export const useStore = create<State>((set, get) => ({
       throw new Error(payload.error ?? "That action couldn’t be completed.");
     }
     revision++;
-    set({ ...payload.desk as Desk, ready: true, error: "" });
+    if (payload.desk) set({ ...payload.desk as Desk, ready: true, error: "" });
     return payload as T;
   },
 }));

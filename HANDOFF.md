@@ -22,7 +22,7 @@ Season, Programmable Stock Markets track, under the "Build-your-own stock indexe
 | Landing | Our own code (`src/components/landing.tsx`, `src/app/landing.css`) |
 | Creator fees | Any fee from 0% to 5% per purchase, editable in Creator Studio (cuts at once, rises after 7 days' notice) |
 | Gated baskets | Full holdings only for the creator, holders and past buyers; redacted on the server |
-| Tests | 74, Vitest: engine, fees, gating, Blob sync, vault, deploy |
+| Tests | 80, Vitest: engine, fees, gating, wallet linking, Blob sync, vault, deploy |
 
 ## To do by hand
 
@@ -108,6 +108,20 @@ Known limits:
 - **Legacy `?snapshot=` links** embed the full basket in the URL itself and still render. Nothing creates them
   any more.
 - A buyer can share what they see.
+
+**Unlocking through a vault (wallet linking).** Someone who bought through the on-chain vault has no Mandate
+order, so the basket stayed locked for them. The on-chain panel now shows them "Link wallet to unlock" when the
+connected wallet holds shares and the basket is locked:
+1. `wallet-challenge` stores a "Sign in with Ethereum" (EIP-4361) message for the account, valid 10 minutes.
+2. The wallet signs it (no transaction). `wallet-link` checks the signature on the server (`verifyMessage`
+   offline, then ERC-1271/6492 on Base Sepolia for smart wallets), consumes the challenge so it can't be replayed,
+   and links the address. One wallet belongs to one account.
+3. The server reads `vaultOf(indexId)` and `balanceOf(wallet)` itself; shares > 0 records a row in `vault_access`,
+   which `readerOf` treats like a filled order. A wallet that's already linked just calls `vault-access`.
+Code: `src/lib/vault-access.ts`, the wallet functions in `desk-db.ts`, `walletCommand` in `api/desk/route.ts`.
+Chain reads and signature checks run before the database write, never inside it. Limits: only a current balance
+counts (someone who already redeemed and never linked isn't recognised; there's no event scan); access, like a
+sold order, stays after unlinking or redeeming; there is no UI to unlink yet (the `wallet-unlink` action exists).
 
 **On-chain fee gap.** `MandateVault.feeBps` is immutable, capped at 1% a year (`MAX_FEE_BPS = 100`) and streamed
 on assets held. The app's fee is per purchase, up to 5%, and editable. `vaultRules()` (`src/lib/chain.ts`) clamps
