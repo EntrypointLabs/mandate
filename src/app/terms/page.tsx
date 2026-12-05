@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Contact, LegalPage } from "@/components/legal-page";
+import { FEE_NOTICE_DAYS } from "@/lib/fees";
 
 export const metadata: Metadata = {
   title: "Terms | Mandate",
@@ -39,17 +40,39 @@ export default function Page() {
 
       <h2>5. What you publish</h2>
       <p>
-        When you publish an index, its name, description, holdings and rules become public and anyone with the link
-        can view them. Don’t publish anything unlawful, misleading or that you don’t have the right to share.
+        When you publish an index, its name, public description, themes, rules (weight cap, cash reserve, rebalancing
+        permission and creator fee), number of holdings, largest one or two holdings and simulated performance become
+        public, and anyone with the link can view them. The full list of holdings, their weights and your original
+        description are shown only to you and to people who buy the index, unless you choose to make the basket public.
+        Don’t publish anything unlawful, misleading or that you don’t have the right to share.
+      </p>
+      <p>
+        Hiding the basket on Mandate doesn’t make it secret. Buyers can see it and may share it, and the performance
+        chart reflects it. An index published as a vault on Base Sepolia lists its tokens on a public blockchain, where
+        anyone can read them.
       </p>
 
-      <h2>6. No warranty</h2>
+      <h2>6. Buying an index and creator fees</h2>
+      <p>
+        Before you buy, the index page and the order review show the creator fee, the rules, the number of stocks, the
+        cash reserve and the largest holdings. By confirming, you agree to buy a basket whose full list of holdings you
+        see only after the order fills; it then stays visible to you, even after you sell. If that isn’t enough to
+        decide, don’t buy.
+      </p>
+      <p>
+        A creator fee of 0% to 5% of the order is added to each purchase and credited to the creator. Creators can lower
+        their fee at any time, with immediate effect. They can raise it only with {FEE_NOTICE_DAYS} days’ notice shown on the index
+        page. You never pay more than the fee shown when you confirm an order: if it has changed, we ask you to review the
+        order again.
+      </p>
+
+      <h2>7. No warranty</h2>
       <p>
         The site is provided as is, without any warranty, and may be unavailable, change or stop at any time. To the
         extent the law allows, we aren’t liable for any loss arising from your use of the demo.
       </p>
 
-      <h2>7. Changes and contact</h2>
+      <h2>8. Changes and contact</h2>
       <p>
         We may update these terms; the date at the top shows the latest version. Questions go to <Contact />.
       </p>

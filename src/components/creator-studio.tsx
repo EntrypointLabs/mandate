@@ -1,12 +1,15 @@
 "use client";
 
 import Link from "next/link";
+import { useState } from "react";
+import { FEE_NOTICE_DAYS, feeDate, feeLabel, feePercent, MAX_FEE_BPS, parseFeePercent } from "@/lib/fees";
 import { usd } from "@/lib/format";
+import type { Index } from "@/lib/index-model";
 import { useMarket } from "@/lib/market";
 import { useStore } from "@/lib/store";
 import type { Stock } from "@/lib/universe";
 import { SignInLink } from "./account-form";
-import { BUY_BUTTON, IndexMark, Tray } from "./ui";
+import { BUY_BUTTON, IndexMark, Toggle, Tray } from "./ui";
 
 export function CreatorStudio({ stocks }: { stocks: Stock[] }) {
   const { ready, account, creator, indexes, error } = useStore();
@@ -40,7 +43,7 @@ export function CreatorStudio({ stocks }: { stocks: Stock[] }) {
               <Tray label="Your published indexes">
                 <div className="p-5">
                   <h2 className="font-semibold">Publish your first index</h2>
-                  <p className="my-3 text-sm text-ink-2">Set an optional purchase fee. Share your index link so other demo accounts can find and buy it.</p>
+                  <p className="my-3 text-sm text-ink-2">Set an optional purchase fee, from 0% to 5%. Share your index link so other demo accounts can find and buy it.</p>
                   <Link href="/create" className={`${BUY_BUTTON} grid max-w-52 place-items-center`}>Build an index</Link>
                 </div>
               </Tray>
@@ -55,7 +58,7 @@ export function CreatorStudio({ stocks }: { stocks: Stock[] }) {
                     <IndexMark weights={weights} hue={index.hue} />
                     <div className="min-w-0 flex-1">
                       <h2 className="break-words font-semibold">{index.name}</h2>
-                      <p className="text-xs text-ink-2">{index.mandate.feeBps / 100}% purchase fee{index.pending ? " · Trim needs approval" : ""}</p>
+                      <p className="text-xs text-ink-2">{feeLabel(index.mandate.feeBps)} fee · {index.publicBasket ? "public basket" : "basket for buyers only"}{index.pending ? " · Trim needs approval" : ""}</p>
                     </div>
                     <Link href={`/i/${index.id}`} className="rounded-full border border-line px-3 py-2 text-sm font-medium">View index</Link>
                   </div>
@@ -64,6 +67,7 @@ export function CreatorStudio({ stocks }: { stocks: Stock[] }) {
                     <Metric label="External holders" value={String(item.holders.length)} />
                     <Metric label="Demo assets" value={usd(assets)} />
                   </dl>
+                  <IndexSettings index={index} />
                   <details className="mt-4 text-sm">
                     <summary className="cursor-pointer font-medium">Who holds this index</summary>
                     {item.holders.length ? <ul className="mt-2 divide-y divide-line">
@@ -89,6 +93,67 @@ export function CreatorStudio({ stocks }: { stocks: Stock[] }) {
         </>
       )}
     </section>
+  );
+}
+
+/** Edit the creator fee and basket visibility after publishing. The server enforces the notice period. */
+function IndexSettings({ index }: { index: Index }) {
+  const transact = useStore((s) => s.transact);
+  const current = index.mandate.feeBps;
+  const [text, setText] = useState(String(current / 100));
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  const next = parseFeePercent(text);
+  const pending = index.feeChange;
+
+  async function save(change: { feeBps: number } | { publicBasket: boolean }) {
+    if (busy) return;
+    setBusy(true); setError(""); setMessage("");
+    try {
+      await transact({ action: "settings", indexId: index.id, change });
+      setMessage("feeBps" in change
+        ? change.feeBps > current ? `Scheduled. Buyers pay ${feePercent(current)} until the rise takes effect.` : "Saved."
+        : "Saved.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="mt-4 space-y-3 rounded-xl bg-tray p-3 text-sm sm:p-4">
+      <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => { event.preventDefault(); if (next !== null) void save({ feeBps: next }); }}>
+        <label className="min-w-0 flex-1">
+          <span className="block font-medium">Creator fee per purchase</span>
+          <span className="mt-1 flex w-28 items-center rounded-lg border border-line bg-white px-2.5 focus-within:border-ink">
+            <input inputMode="decimal" aria-label={`Creator fee for ${index.name}, percent`} value={text} maxLength={5}
+              onChange={(event) => setText(event.target.value.replace(/[^\d.]/g, ""))}
+              className="num w-full py-1.5 text-right font-semibold outline-none" />
+            <span className="pl-1 text-ink-2">%</span>
+          </span>
+        </label>
+        <button type="submit" disabled={busy || next === null || (next === current && !pending)}
+          className="h-9 rounded-full bg-ink px-4 font-semibold text-white disabled:opacity-40">
+          {next !== null && next > current ? "Schedule rise" : next === current && pending ? "Cancel rise" : "Update fee"}
+        </button>
+      </form>
+      <p className={next === null ? "text-down" : "text-ink-2"}>
+        {next === null ? `Enter 0 to ${feePercent(MAX_FEE_BPS)}, up to two decimals.`
+          : `Cuts apply immediately. Rises take effect after ${FEE_NOTICE_DAYS} days’ notice, shown on the index page, so nobody pays more than the fee they saw.`}
+      </p>
+      {pending && <p className="font-medium">Rising to {feePercent(pending.bps)} on {feeDate(pending.at)}. Set {feePercent(current)} again to cancel.</p>}
+      <div className="flex items-center justify-between gap-4 border-t border-line pt-3">
+        <span>
+          <span className="block font-medium">Show the full basket to everyone</span>
+          <span className="text-ink-2">{index.publicBasket ? "Anyone can see every holding." : "Only buyers see every holding."}</span>
+        </span>
+        <Toggle on={!!index.publicBasket} onChange={(on) => void save({ publicBasket: on })} label={`Public basket for ${index.name}`} />
+      </div>
+      {message && <p role="status" className="text-up">{message}</p>}
+      {error && <p role="alert" className="text-down">{error}</p>}
+    </div>
   );
 }
 

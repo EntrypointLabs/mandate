@@ -141,7 +141,17 @@ export function missingTokens(index: Index) {
   return index.positions.map((p) => p.symbol).filter((symbol) => !config.stocks[symbol]);
 }
 
-/** The index's locked rules in the vault's units: weights and limits in basis points. */
+/** `MandateVault.MAX_FEE_BPS`: the vault's fee is streamed on assets held, at most 1% a year. */
+export const VAULT_MAX_FEE_BPS = 100;
+
+/**
+ * The index's locked rules in the vault's units: weights and limits in basis points.
+ *
+ * The fee is a different kind of fee on-chain. The app charges `feeBps` once per purchase (up to 5%, and the
+ * creator can change it); the vault streams `feeBps` a year on assets held, fixed when the vault is created,
+ * capped at 1%. So the vault gets the app's rate clamped to 1%, as it stands at publication, and later edits
+ * in Creator Studio don't reach an existing vault.
+ */
 export function vaultRules(index: Index, stocks: Record<string, Address> = config.stocks) {
   const bps = (x: number) => Math.round(x * 10_000);
   const m = index.mandate;
@@ -153,7 +163,7 @@ export function vaultRules(index: Index, stocks: Record<string, Address> = confi
     rules: {
       maxWeightBps, toleranceBps: bps(m.tolerance), cashFloorBps: bps(m.cashFloor),
       maxAutoTradeBps: m.autoTrim ? Math.max(1, bps(m.maxAutoTrade)) : bps(m.maxAutoTrade),
-      feeBps: Math.min(100, m.feeBps), autoTrim: m.autoTrim,
+      feeBps: Math.min(VAULT_MAX_FEE_BPS, Math.max(0, Math.round(m.feeBps))), autoTrim: m.autoTrim,
     },
   };
 }
